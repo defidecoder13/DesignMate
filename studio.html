@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DesignMate Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/studio.css" />
+  </head>
+  <body>
+    <div class="dm-studio-shell" data-studio-root>
+      <header class="dm-studio-header" data-studio-header></header>
+
+      <div class="dm-studio-workspace">
+        <aside class="dm-studio-rail" data-studio-rail></aside>
+
+        <main class="dm-studio-center">
+          <section id="view-studio" class="dm-view-panel dm-studio-stage" data-view-panel="studio">
+            <div class="dm-viewport-host" data-studio-viewport></div>
+
+            <div class="dm-viewport-fallback" data-studio-fallback hidden>
+              <svg viewBox="0 0 220 240" width="220" height="240" aria-label="Piece silhouette fallback"></svg>
+              <span class="dm-muted">2D profile preview (WebGL inactive)</span>
+            </div>
+
+            <div class="dm-viewport-toolbar" data-viewport-toolbar role="toolbar" aria-label="Viewport tools">
+              <button type="button" class="dm-tool-btn" data-vp-action="fit" title="Fit View (F)">Fit View</button>
+              <button type="button" class="dm-tool-btn" data-vp-action="slicing" aria-pressed="false" title="Slicing Preview (S)">Slicing Preview</button>
+              <button type="button" class="dm-tool-btn" data-vp-action="light" aria-pressed="false" title="Light On/Off (L)">Light</button>
+              <button type="button" class="dm-tool-btn" data-vp-action="kit" aria-pressed="false" title="Assemble Kit">Assemble Kit</button>
+              <button type="button" class="dm-tool-btn" data-vp-action="flip" aria-pressed="false" title="Flip Upside Down">Flip</button>
+              <button type="button" class="dm-tool-btn" data-vp-action="cut" aria-pressed="false" title="Cross-Section Cut">Cut Plane</button>
+            </div>
+
+            <div class="dm-cut-popover" data-cut-popover hidden>
+              <div class="dm-cut-head">
+                <strong>Cross-Section Cut</strong>
+                <label class="dm-inline-check">
+                  <input type="checkbox" data-cut-enabled />
+                  <span>Enable</span>
+                </label>
+              </div>
+              <label class="dm-field">
+                <span>Offset (mm)</span>
+                <input type="range" min="-150" max="200" step="2" value="60" data-cut-offset />
+              </label>
+              <label class="dm-field">
+                <span>Tilt X (°)</span>
+                <input type="range" min="-90" max="90" step="5" value="0" data-cut-rotx />
+              </label>
+              <label class="dm-field">
+                <span>Rotate Z (°)</span>
+                <input type="range" min="-90" max="90" step="5" value="0" data-cut-rotz />
+              </label>
+              <label class="dm-inline-check">
+                <input type="checkbox" data-cut-flip />
+                <span>Flip side</span>
+              </label>
+            </div>
+
+            <div class="dm-slicer-overlay" data-slicer-overlay hidden>
+              <div class="dm-est-card" data-vp-estimates></div>
+
+              <div class="dm-tp-controls">
+                <div class="dm-tp-group">
+                  <span class="dm-tp-label">Show as</span>
+                  <button type="button" class="dm-chip-btn" data-tp-mode="line" aria-pressed="false">Line</button>
+                  <button type="button" class="dm-chip-btn is-active" data-tp-mode="bead" aria-pressed="true">Bead</button>
+                </div>
+
+                <div class="dm-tp-group">
+                  <span class="dm-tp-label">Color by</span>
+                  <button type="button" class="dm-chip-btn is-active" data-tp-color="brand" aria-pressed="true">Brand</button>
+                  <button type="button" class="dm-chip-btn" data-tp-color="speed" aria-pressed="false">Speed</button>
+                  <button type="button" class="dm-chip-btn" data-tp-color="slowdown" aria-pressed="false">Slowdown</button>
+                </div>
+
+                <div class="dm-slowdown-legend" data-slowdown-legend hidden>
+                  <span><i class="dm-dot dm-dot-normal"></i>Normal</span>
+                  <span><i class="dm-dot dm-dot-layer"></i>Layer time</span>
+                  <span><i class="dm-dot dm-dot-overhang"></i>Overhang</span>
+                  <span><i class="dm-dot dm-dot-flow"></i>Volumetric</span>
+                </div>
+              </div>
+
+              <div class="dm-layer-scrubber">
+                <span class="dm-layer-label" data-layer-label>Layer 0 / 0</span>
+                <input type="range" min="0" max="0" value="0" data-layer-scrub aria-label="Layer scrubber" />
+              </div>
+            </div>
+          </section>
+
+          <section id="view-library" class="dm-view-panel dm-subview" data-view-panel="library" hidden>
+            <div class="dm-subview-placeholder">
+              <h2>Library</h2>
+              <p>Saved local projects appear here.</p>
+            </div>
+          </section>
+
+          <section id="view-notes" class="dm-view-panel dm-subview" data-view-panel="notes" hidden>
+            <div class="dm-subview-placeholder">
+              <h2>Print Notes</h2>
+              <p>Log print settings and import .gcode metadata here.</p>
+            </div>
+          </section>
+
+          <section id="view-help" class="dm-view-panel dm-subview" data-view-panel="help" hidden>
+            <div class="dm-subview-placeholder">
+              <h2>Help &amp; Shortcuts</h2>
+              <p>Press F to fit view, S for slicing preview, L for internal light, Ctrl/Cmd+Z to undo.</p>
+            </div>
+          </section>
+        </main>
+
+        <div class="dm-resizer" data-inspector-resizer role="separator" aria-orientation="vertical" title="Resize inspector"></div>
+        <aside class="dm-studio-inspector" data-studio-inspector></aside>
+      </div>
+
+      <div id="studio-modal-root" class="dm-modal-root" data-modal-root></div>
+      <div class="dm-toast" data-studio-toast hidden role="status" aria-live="polite"></div>
+    </div>
+
+    <script type="module" src="/src/studio/main.ts"></script>
+  </body>
+</html>

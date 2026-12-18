@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DesignMate — Design it. Print it. Make it yours.</title>
+    <meta
+      name="description"
+      content="Parametric 3D-printable lighting and home-object CAD studio with direct client-side STL, 3MF, and G-code generation. 100% free and local."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/landing.css" />
+  </head>
+  <body data-landing-root>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand-link" aria-label="DesignMate home">
+          <svg class="brand-mark" viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#161821" stroke="rgba(255,255,255,0.12)" />
+            <path
+              d="M32 10L49 20V44L32 54L15 44V20L32 10Z"
+              stroke="#8b7dff"
+              stroke-width="2.5"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M21 23C24 19 40 19 43 23C46 27 20 30 22 35C24 40 43 38 43 43C43 47 25 48 21 43"
+              stroke="#e0dbff"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+            <circle cx="32" cy="32" r="3" fill="#a78bfa" />
+          </svg>
+          <span class="brand-name">DesignMate</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="#categories">How it works</a>
+          <a href="#gcode">G-code</a>
+          <a href="#free-local">Features</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="studio.html" class="btn btn-primary btn-pill">Open Studio</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- 1. Hero Section -->
+      <section class="hero-section">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">Your piece in minutes, ready to print</p>
+            <h1>Design it. Print it. Make it yours.</h1>
+            <p class="hero-subcopy">
+              Start from 77 curated forms—no blank canvas or CAD hurdles. Shape the silhouette,
+              tune the relief, and export printer-ready STL, 3MF, or G-code.
+            </p>
+            <div class="hero-cta-row">
+              <a href="studio.html" class="btn btn-primary btn-lg">Open Studio</a>
+              <span class="pill-note">100% free · No sign-in · Runs locally</span>
+            </div>
+          </div>
+
+          <div
+            class="hero-stage-card"
+            data-hero-stage
+            data-hero-mode="lamp"
+            data-hero-render="mesh"
+          >
+            <div class="stage-toolbar">
+              <div class="switcher-group" role="tablist" aria-label="Hero piece switcher">
+                <button
+                  type="button"
+                  class="switcher-btn"
+                  data-hero-mode="pendant"
+                  aria-pressed="false"
+                >
+                  Pendant
+                </button>
+                <button
+                  type="button"
+                  class="switcher-btn"
+                  data-hero-mode="vase"
+                  aria-pressed="false"
+                >
+                  Vase
+                </button>
+                <button
+                  type="button"
+                  class="switcher-btn is-active"
+                  data-hero-mode="lamp"
+                  aria-pressed="true"
+                >
+                  Lamp
+                </button>
+                <button
+                  type="button"
+                  class="switcher-btn"
+                  data-hero-mode="gcode"
+                  aria-pressed="false"
+                >
+                  G-code
+                </button>
+              </div>
+              <span class="stage-badge" data-hero-badge>Table Lamp · 3D Mesh</span>
+            </div>
+
+            <div class="viewport-box hero-viewport-box" id="hero-viewport" data-hero-viewport>
+              <div class="viewport-fallback" data-hero-fallback>
+                <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                <span class="fallback-caption">Interactive 3D Preview</span>
+              </div>
+            </div>
+
+            <div class="stage-footer-bar">
+              <span>Drag to orbit · Scroll to zoom</span>
+              <span class="mono-meta" data-hero-meta>H 180 mm · Ø 140 mm</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="container stats-strip">
+          <article class="stat-item">
+            <span class="stat-num">01</span>
+            <strong class="stat-value">140,000+</strong>
+            <span class="stat-label">shape and relief combinations</span>
+          </article>
+          <article class="stat-item">
+            <span class="stat-num">02</span>
+            <strong class="stat-value">77</strong>
+            <span class="stat-label">starter silhouettes across 6 families</span>
+          </article>
+          <article class="stat-item">
+            <span class="stat-num">03</span>
+            <strong class="stat-value">Direct G-code</strong>
+            <span class="stat-label">spiral vase &amp; solid infill in browser</span>
+          </article>
+        </div>
+      </section>
+
+      <!-- 2. Mesh vs Nozzle-Path Comparison Section -->
+      <section class="section compare-section" id="compare">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Real toolpath geometry</p>
+            <h2>See the mesh. Print the nozzle path.</h2>
+            <p class="section-subcopy">
+              Drag the divider to compare a smooth parametric CAD surface against the actual
+              extruded G-code bead layers generated in your browser.
+            </p>
+          </div>
+
+          <div class="compare-frame">
+            <div
+              class="compare-stage"
+              data-compare-stage
+              style="--split: 50%;"
+            >
+              <div class="compare-pane compare-before">
+                <span class="compare-tag compare-tag-left">CAD Mesh</span>
+                <div class="viewport-box compare-viewport" id="compare-mesh-viewport" data-compare-mesh>
+                  <div class="viewport-fallback" data-compare-mesh-fallback>
+                    <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="compare-pane compare-after" data-compare-after>
+                <span class="compare-tag compare-tag-right">G-Code Nozzle Path</span>
+                <div class="viewport-box compare-viewport" id="compare-gcode-viewport" data-compare-gcode>
+                  <div class="viewport-fallback" data-compare-gcode-fallback>
+                    <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="compare-divider" data-compare-divider aria-hidden="true">
+                <div class="compare-handle">
+                  <span>⇄</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="compare-controls">
+              <label for="compare-range" class="sr-only">Compare the mesh and the nozzle path</label>
+              <span class="compare-side-label">Mesh</span>
+              <input
+                id="compare-range"
+                type="range"
+                min="0"
+                max="100"
+                value="50"
+                aria-label="Compare the mesh and the nozzle path"
+                data-compare-range
+              />
+              <span class="compare-side-label">Nozzle path</span>
+              <span class="mono-meta" data-compare-readout>50%</span>
+            </div>
+
+            <div class="compare-cta-row">
+              <a href="studio.html" class="btn btn-secondary">Open in Studio</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Six Piece Families Showcase -->
+      <section class="section categories-section" id="categories">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Parametric assemblies</p>
+            <h2>One studio, six kinds of piece.</h2>
+            <p class="section-subcopy">
+              Every family builds printer-calibrated shells, bayonet or thread joiners, and
+              hardware-ready clearances automatically.
+            </p>
+          </div>
+
+          <div class="category-tabs" role="tablist" aria-label="Piece families">
+            <button type="button" class="category-tab is-active" data-category-btn="vaso" aria-pressed="true">
+              Vase
+            </button>
+            <button type="button" class="category-tab" data-category-btn="pendente" aria-pressed="false">
+              Pendant
+            </button>
+            <button type="button" class="category-tab" data-category-btn="mesa" aria-pressed="false">
+              Table lamp
+            </button>
+            <button type="button" class="category-tab" data-category-btn="acessorio" aria-pressed="false">
+              Accessories
+            </button>
+            <button type="button" class="category-tab" data-category-btn="arandela" aria-pressed="false">
+              Sconce
+            </button>
+            <button type="button" class="category-tab" data-category-btn="modular" aria-pressed="false">
+              Modular
+            </button>
+          </div>
+
+          <div class="category-showcase-grid">
+            <div class="viewport-box category-viewport" id="category-viewport" data-category-viewport>
+              <div class="viewport-fallback" data-category-fallback>
+                <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                <span class="fallback-caption">Assembly Preview</span>
+              </div>
+            </div>
+
+            <div class="category-info-card">
+              <span class="eyebrow" data-category-eyebrow>Family 01 / 06</span>
+              <h3 data-category-title>Vase</h3>
+              <p data-category-desc>
+                Watertight or open-top vessels sculpted from 77 Hermite profiles, cross-section
+                waves, and continuous spiral-vase shells.
+              </p>
+              <div class="category-parts-list" data-category-parts>
+                <span class="part-pill">Vase Shell</span>
+              </div>
+              <div class="category-specs mono-meta" data-category-specs>
+                Spiral Vase · Floor 2.4 mm · Twist &amp; Relief Ready
+              </div>
+              <a
+                href="studio.html?family=vaso"
+                class="btn btn-primary"
+                data-category-studio-link
+              >
+                Customize this in Studio →
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Embedded Live Micro-Studio -->
+      <section class="section micro-section" id="micro-studio">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Live parametric engine</p>
+            <h2>Try the engine right here.</h2>
+            <p class="section-subcopy">
+              Switch surface reliefs, drag the Hermite silhouette points, or export a real binary
+              STL directly from this preview.
+            </p>
+          </div>
+
+          <div class="micro-window">
+            <div class="micro-topbar">
+              <div class="micro-topbar-left">
+                <span class="micro-dot"></span>
+                <span class="micro-title">DesignMate · Micro preview</span>
+                <span class="micro-pill">Design</span>
+              </div>
+              <a
+                href="studio.html?fromMicro=default"
+                class="micro-top-link"
+                data-micro-open-studio
+              >
+                Open full Studio →
+              </a>
+            </div>
+
+            <div class="micro-body">
+              <div class="micro-viewport-col">
+                <div class="viewport-box micro-viewport" id="micro-viewport" data-micro-viewport>
+                  <div class="viewport-fallback" data-micro-fallback>
+                    <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                  </div>
+                </div>
+                <div class="micro-viewport-bar">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    data-micro-rotate-toggle
+                    aria-pressed="true"
+                  >
+                    Pause rotation
+                  </button>
+                  <span class="mono-meta" data-micro-readout>
+                    H 180 mm · Ø 140 mm · Twist 0° · Ribbed
+                  </span>
+                </div>
+              </div>
+
+              <div class="micro-controls-col">
+                <div class="control-block">
+                  <span class="control-label">Surface relief</span>
+                  <div class="relief-radio-grid" role="radiogroup" aria-label="Surface relief">
+                    <button
+                      type="button"
+                      role="radio"
+                      class="relief-card is-active"
+                      data-micro-relief="ribbed"
+                      aria-checked="true"
+                    >
+                      <strong>Ribbed</strong>
+                      <span>Crisp vertical flutes</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      class="relief-card"
+                      data-micro-relief="wavy"
+                      aria-checked="false"
+                    >
+                      <strong>Wavy</strong>
+                      <span>Organic sine ripples</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      class="relief-card"
+                      data-micro-relief="cushion"
+                      aria-checked="false"
+                    >
+                      <strong>Cushion</strong>
+                      <span>Soft quilted cells</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="control-block slider-stack">
+                  <label class="slider-row">
+                    <span class="slider-head">
+                      <span>Twist</span>
+                      <span class="mono-meta" data-micro-twist-val>0°</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="-180"
+                      max="180"
+                      step="5"
+                      value="0"
+                      aria-label="Twist angle in degrees"
+                      data-micro-twist
+                    />
+                  </label>
+
+                  <label class="slider-row">
+                    <span class="slider-head">
+                      <span>Height</span>
+                      <span class="mono-meta" data-micro-height-val>180 mm</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="60"
+                      max="260"
+                      step="2"
+                      value="180"
+                      aria-label="Height in millimeters"
+                      data-micro-height
+                    />
+                  </label>
+
+                  <label class="slider-row">
+                    <span class="slider-head">
+                      <span>Width</span>
+                      <span class="mono-meta" data-micro-width-val>140 mm</span>
+                    </span>
+                    <input
+                      type="range"
+                      min="80"
+                      max="260"
+                      step="2"
+                      value="140"
+                      aria-label="Width in millimeters"
+                      data-micro-width
+                    />
+                  </label>
+                </div>
+
+                <div class="control-block">
+                  <div class="slider-head">
+                    <span class="control-label">Profile curve</span>
+                    <span class="mono-meta">Drag points or use arrow keys</span>
+                  </div>
+                  <div class="profile-editor-wrap">
+                    <svg
+                      class="micro-profile-svg"
+                      viewBox="0 0 220 240"
+                      role="group"
+                      aria-label="Interactive lamp profile curve editor"
+                      data-micro-profile-svg
+                    ></svg>
+                  </div>
+                </div>
+
+                <div class="micro-footer-actions">
+                  <button type="button" class="btn btn-secondary" data-micro-download-stl>
+                    Download STL
+                  </button>
+                  <a
+                    href="studio.html?fromMicro=default"
+                    class="btn btn-primary"
+                    data-micro-open-studio
+                    data-micro-open-studio-footer
+                  >
+                    Open full Studio
+                  </a>
+                </div>
+                <p class="micro-status mono-meta" data-micro-stl-status aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. "No idea yet? One tap." Generative Taste Preview -->
+      <section class="section onetap-section" id="one-tap">
+        <div class="container onetap-grid">
+          <div class="onetap-copy">
+            <p class="eyebrow">Taste-guided generator</p>
+            <h2>No idea yet? One tap.</h2>
+            <p class="section-subcopy">
+              Let DesignMate compose a printable silhouette, cross-section, and relief—and steer
+              future proposals locally with a single tap.
+            </p>
+            <div class="onetap-status-card">
+              <span class="mono-meta" data-onetap-summary data-generation-count="0">
+                Classic Vase · Smooth · 0° twist (Likes: 0 · Skipped: 0)
+              </span>
+            </div>
+            <div class="onetap-actions">
+              <button type="button" class="btn btn-primary" data-onetap-generate>
+                Tap to generate
+              </button>
+              <button type="button" class="btn btn-ghost" data-onetap-dislike>
+                Not for me
+              </button>
+              <a
+                href="studio.html"
+                class="btn btn-secondary"
+                data-onetap-studio-link
+              >
+                Continue in Studio
+              </a>
+            </div>
+          </div>
+
+          <div class="viewport-box onetap-viewport" id="onetap-viewport" data-onetap-viewport>
+            <div class="viewport-fallback" data-onetap-fallback>
+              <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+              <span class="fallback-caption">Generative Preview</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Layer-by-Layer G-Code Visualizer -->
+      <section class="section gcode-section" id="gcode">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Built-in browser slicer</p>
+            <h2>The G-code, designed by you.</h2>
+            <p class="section-subcopy">
+              Scrub through every extruded layer right here—with kinematic flow caps, overhang
+              slowdowns, and spiral vase continuity.
+            </p>
+          </div>
+
+          <div class="gcode-showcase-grid">
+            <div class="gcode-stage-wrap">
+              <div class="viewport-box gcode-viewport" id="gcode-viewport" data-gcode-viewport>
+                <div class="viewport-fallback" data-gcode-fallback>
+                  <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                  <span class="fallback-caption">G-Code Layer Preview</span>
+                </div>
+              </div>
+
+              <aside class="gcode-scrubber-panel" aria-label="Layer scrubber controls">
+                <span class="mono-meta gcode-layer-readout" data-gcode-layer-readout>
+                  Layer 1 / 1
+                </span>
+                <div class="vertical-range-wrap">
+                  <input
+                    type="range"
+                    min="1"
+                    max="100"
+                    value="100"
+                    aria-label="Scrub printed layers"
+                    class="vertical-range"
+                    data-gcode-scrubber
+                  />
+                </div>
+                <span class="mono-meta gcode-stats-readout" data-gcode-stats-readout>
+                  Spiral Vase · Ready
+                </span>
+              </aside>
+            </div>
+
+            <div class="gcode-steps">
+              <article class="step-card">
+                <span class="step-num">01</span>
+                <h3>1. Shape in the studio</h3>
+                <p>
+                  Choose a starter silhouette, bend the Hermite curve or cage lattice, and dial in
+                  wall thickness, twist, and surface relief.
+                </p>
+              </article>
+              <article class="step-card">
+                <span class="step-num">02</span>
+                <h3>2. Export .gcode or .3mf</h3>
+                <p>
+                  Slice in a background Web Worker for Bambu Lab, Prusa, Creality, or Voron—or
+                  download binary STL and multi-part 3MF plates.
+                </p>
+              </article>
+              <article class="step-card">
+                <span class="step-num">03</span>
+                <h3>3. Straight to your printer</h3>
+                <p>
+                  Every toolpath respects volumetric flow limits, minimum layer times, and nozzle
+                  clearances tuned to your machine.
+                </p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. 100% Free & Local Architecture Section -->
+      <section class="section free-local-section" id="free-local">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Private by architecture</p>
+            <h2>100% free. 100% local.</h2>
+            <p class="section-subcopy">
+              Every tool, profile, and exporter runs directly inside your browser with zero accounts
+              and zero telemetry.
+            </p>
+          </div>
+
+          <div class="feature-cards-grid">
+            <article class="feature-card">
+              <h3>Zero Accounts, Zero Paywalls</h3>
+              <p>
+                Every family, relief, STL import, and G-code/3MF exporter is unlocked immediately—no
+                sign-in wall, no trial countdown, no feature gates.
+              </p>
+            </article>
+            <article class="feature-card">
+              <h3>Runs Locally in Web Workers</h3>
+              <p>
+                Smooth 60 fps geometry &amp; off-thread slicing; projects and print logs stay in your
+                browser (IndexedDB) with one-click .json backup.
+              </p>
+            </article>
+            <article class="feature-card">
+              <h3>Built for Real Printers</h3>
+              <p>
+                Profiles for Bambu Lab, Prusa, Creality, Voron, and custom machines—plus .gcode log
+                importing in Print Notes.
+              </p>
+            </article>
+          </div>
+
+          <div class="free-local-cta">
+            <a href="studio.html" class="btn btn-primary btn-lg">Launch DesignMate Studio</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. FAQ Accordion -->
+      <section class="section faq-section" id="faq">
+        <div class="container">
+          <div class="section-header">
+            <p class="eyebrow">Questions &amp; answers</p>
+            <h2>Frequently asked questions</h2>
+          </div>
+
+          <div class="faq-list">
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-1"
+                data-faq-trigger
+              >
+                <span>Do I need to know CAD?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-1" class="faq-panel" hidden>
+                <p>
+                  No. DesignMate starts from 77 curated silhouettes across 6 functional families. You
+                  shape pieces with intuitive sliders, draggable curve points, and visual relief
+                  presets—no sketching constraints or boolean trees required.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-2"
+                data-faq-trigger
+              >
+                <span>Will it actually print?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-2" class="faq-panel" hidden>
+                <p>
+                  Yes. Every procedural mesh is solidified into a watertight manifold shell seated on
+                  Z = 0, and the built-in slicer applies volumetric flow caps, minimum layer-time
+                  cooling slowdowns, overhang detection, and calibrated bayonet clearances.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-3"
+                data-faq-trigger
+              >
+                <span>Which printers &amp; slicers are supported?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-3" class="faq-panel" hidden>
+                <p>
+                  DesignMate includes built-in profiles for Bambu Lab, Prusa, Creality, and Voron
+                  machines (plus custom printer and filament profiles), exports standard STL, 3MF,
+                  plain .gcode, and .gcode.3mf packages, and parses .gcode metadata from OrcaSlicer,
+                  Bambu Studio, PrusaSlicer, and Cura.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-4"
+                data-faq-trigger
+              >
+                <span>Where are my projects stored?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-4" class="faq-panel" hidden>
+                <p>
+                  Everything is saved locally in your browser via IndexedDB and localStorage. Nothing
+                  is uploaded to any server, and you can export or import portable .json project
+                  backups whenever you want.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-5"
+                data-faq-trigger
+              >
+                <span>How do spiral vase vs. solid mode work?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-5" class="faq-panel" hidden>
+                <p>
+                  Spiral Vase extrudes a continuous helical single wall (or double wavy corrugated
+                  wall) with zero seam marks—ideal for lampshades and vases. Solid / Normal mode
+                  slices multi-perimeter walls, concentric infill rings, and multi-island parts like
+                  ceiling roses, wall trays, and multi-cup clusters.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-panel-6"
+                data-faq-trigger
+              >
+                <span>Can I import my own STL files?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div id="faq-panel-6" class="faq-panel" hidden>
+                <p>
+                  Yes. Drop or import any binary or ASCII .stl mesh into the Studio to orient it on
+                  the build plate, scale, twist, taper, apply finishes, and slice it directly to
+                  G-code or 3MF.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 9. Footer -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <span class="brand-name">DesignMate</span>
+          <p class="footer-tagline">
+            Parametric 3D-printable design studio &amp; browser slicer. Free and local.
+          </p>
+        </div>
+
+        <nav class="footer-nav" aria-label="Footer navigation">
+          <a href="#categories">Categories</a>
+          <a href="#gcode">G-code</a>
+          <a href="#free-local">Free &amp; Local</a>
+          <a href="#faq">FAQ</a>
+          <a href="studio.html">Open Studio</a>
+        </nav>
+
+        <div class="footer-utils">
+          <button type="button" class="btn btn-ghost btn-sm" data-clear-local-trigger>
+            Clear local data
+          </button>
+          <button type="button" class="btn btn-danger btn-sm" data-clear-local-confirm hidden>
+            Confirm clear
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-clear-local-cancel hidden>
+            Cancel
+          </button>
+          <span class="mono-meta clear-status" data-clear-local-status aria-live="polite"></span>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/landing/main.ts"></script>
+  </body>
+</html>

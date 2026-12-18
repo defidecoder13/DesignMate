@@ -1,0 +1,901 @@
+import "../styles/tokens.css";
+import "../styles/studio.css";
+
+import * as THREE from "three";
+import { buildAccessoryGeometry } from "../engine/accessories";
+import { buildPieceGeometry } from "../engine/geometry";
+import {
+  buildModularConnectors,
+  buildPendantCeilingRose,
+  buildSconceWallHardware,
+  buildVisualKitGroup,
+} from "../engine/kit";
+import { profileToSvgPath } from "../engine/profiles";
+import type { PieceModel, SliceResult } from "../engine/types";
+import { fmtNum, t as i18n } from "../i18n/index";
+import {
+  handleWorkerMessage,
+  type WorkerRequest,
+  type WorkerResponse,
+} from "../slicer/worker";
+import { getProject } from "../storage/db";
+import {
+  applyCutPlane,
+  createPartMaterial,
+  updateBulbLight,
+} from "../viewport/previewMesh";
+import { createViewport, type ViewportController } from "../viewport/scene";
+import { buildToolpathVisual } from "../viewport/toolpathView";
+import { createHeader } from "./header";
+import { createInspector } from "./inspector";
+import { openExportModal } from "./modals/exportModal";
+import { openPresetsModal } from "./modals/presetsModal";
+import { createRail } from "./rail";
+import {
+  createStudioStore,
+  hydrateInitialProjectFromSearch,
+  resolveInitialUrlParams,
+  type StudioStore,
+  type StudioView,
+} from "./store";
+import { mountHelpView } from "./views/helpView";
+import { mountLibraryView } from "./views/libraryView";
+import { mountNotesView } from "./views/notesView";
+
+export * from "./store";
+
+export interface StudioExtensionHooks {
+  onOpenExport?: () => void;
+  onOpenPresets?: () => void;
+  onMountView?: (
+    view: "library" | "notes" | "help",
+    container: HTMLElement
+  ) => (() => void) | void;
+  onSliceUpdated?: (slice: SliceResult | null) => void;
+}
+
+export interface CreateStudioAppOptions {
+  initialSearch?: string;
+  hooks?: StudioExtensionHooks;
+}
+
+export interface StudioApp {
+  store: StudioStore;
+  viewport: ViewportController;
+  getSlot(name: "library" | "notes" | "help" | "modal"): HTMLElement | null;
+  setHooks(hooks: StudioExtensionHooks): void;
+  notify(message: string, kind?: "info" | "error"): void;
+  dispose(): void;
+}
+
+function clearThreeGroup(group: THREE.Group): void {
+  const toDispose: THREE.Object3D[] = [];
+  group.traverse((obj) => {
+    if (obj !== group) toDispose.push(obj);
+  });
+  for (const obj of toDispose) {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) m?.dispose();
+    }
+  }
+  group.clear();
+}
+
+function buildPartGeometrySync(
+  part: PieceModel,
+  options?: { detailDeviationMm?: number; previewOnly?: boolean }
+): THREE.BufferGeometry {
+  if (part.stlImport) {
+    return buildPieceGeometry(part, options).geometry;
+  }
+  if (part.category === "acessorio") {
+    return buildAccessoryGeometry(part).geometry;
+  }
+  if (part.role === "canopy") {
+    return buildPendantCeilingRose(part).geometry;
+  }
+  if (part.role === "tray") {
+    const hw = buildSconceWallHardware(part);
+    hw.plate.geometry.dispose();
+    return hw.tray.geometry;
+  }
+  if (part.role === "plate") {
+    const hw = buildSconceWallHardware(part);
+    hw.tray.geometry.dispose();
+    return hw.plate.geometry;
+  }
+  if (part.role === "juncao") {
+    const mod = buildModularConnectors(part);
+    mod.ledRod.geometry.dispose();
+    return mod.jointRing.geometry;
+  }
+  if (part.role === "bastao") {
+    const mod = buildModularConnectors(part);
+    mod.jointRing.geometry.dispose();
+    return mod.ledRod.geometry;
+  }
+  return buildPieceGeometry(part, options).geometry;
+}
+
+function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (mins > 0) return `${mins}m`;
+  return `${s}s`;
+}
+
+class StudioWorkerBridge {
+  private worker: Worker | null = null;
+  private pending = new Map<
+    string,
+    { resolve: (res: WorkerResponse) => void; reject: (err: Error) => void }
+  >();
+  private seq = 0;
+
+  constructor() {
+    if (typeof Worker !== "undefined") {
+      try {
+        this.worker = new Worker(
+          new URL("../slicer/worker.ts", import.meta.url),
+          { type: "module" }
+        );
+        this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+          const data = event.data;
+          const entry = this.pending.get(data.id);
+          if (!entry) return;
+          this.pending.delete(data.id);
+          entry.resolve(data);
+        };
+        this.worker.onerror = () => {
+          for (const entry of this.pending.values()) {
+            entry.reject(new Error("Worker execution error"));
+          }
+          this.pending.clear();
+          this.worker?.terminate();
+          this.worker = null;
+        };
+      } catch {
+        this.worker = null;
+      }
+    }
+  }
+
+  dispatch(
+    req: WorkerRequest extends infer R
+      ? R extends WorkerRequest
+        ? Omit<R, "id">
+        : never
+      : never
+  ): Promise<WorkerResponse> {
+    const id = `req-${++this.seq}`;
+    const fullReq = { ...req, id } as WorkerRequest;
+
+    if (!this.worker) {
+      const { response } = handleWorkerMessage(fullReq);
+      return Promise.resolve(response);
+    }
+
+    return new Promise<WorkerResponse>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker!.postMessage(fullReq);
+    });
+  }
+
+  dispose(): void {
+    this.pending.clear();
+    this.worker?.terminate();
+    this.worker = null;
+  }
+}
+
+export function createStudioApp(
+  rootEl: HTMLElement,
+  options: CreateStudioAppOptions = {}
+): StudioApp {
+  const search =
+    options.initialSearch ??
+    (typeof window !== "undefined" ? window.location.search : "");
+  const initialProject = hydrateInitialProjectFromSearch(search);
+  const urlMeta = resolveInitialUrlParams(search);
+
+  const store = createStudioStore(initialProject);
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.setAttribute("data-theme", store.theme);
+  }
+  store.setView(urlMeta.view);
+  store.setInspectorTab(urlMeta.tab);
+
+  let hooks: StudioExtensionHooks = { ...(options.hooks ?? {}) };
+
+  const headerEl = rootEl.querySelector<HTMLElement>("[data-studio-header]");
+  const railEl = rootEl.querySelector<HTMLElement>("[data-studio-rail]");
+  const inspectorEl = rootEl.querySelector<HTMLElement>("[data-studio-inspector]");
+  const resizerEl = rootEl.querySelector<HTMLElement>("[data-inspector-resizer]");
+  const viewportEl = rootEl.querySelector<HTMLElement>("[data-studio-viewport]");
+  const fallbackEl = rootEl.querySelector<HTMLElement>("[data-studio-fallback]");
+  const fallbackSvg = fallbackEl?.querySelector("svg") ?? null;
+  const toolbarEl = rootEl.querySelector<HTMLElement>("[data-viewport-toolbar]");
+  const cutPopoverEl = rootEl.querySelector<HTMLElement>("[data-cut-popover]");
+  const slicerOverlayEl = rootEl.querySelector<HTMLElement>("[data-slicer-overlay]");
+  const toastEl = rootEl.querySelector<HTMLElement>("[data-studio-toast]");
+
+  const viewPanels: Record<StudioView, HTMLElement | null> = {
+    studio: rootEl.querySelector<HTMLElement>("#view-studio"),
+    library: rootEl.querySelector<HTMLElement>("#view-library"),
+    notes: rootEl.querySelector<HTMLElement>("#view-notes"),
+    help: rootEl.querySelector<HTMLElement>("#view-help"),
+  };
+  const modalSlot = rootEl.querySelector<HTMLElement>("#studio-modal-root");
+
+  if (!viewportEl) {
+    throw new Error("Studio shell missing [data-studio-viewport]");
+  }
+
+  const viewport = createViewport(viewportEl, {
+    dark: store.theme === "dark",
+    grid: true,
+    autoRotate: false,
+  });
+
+  if (fallbackEl) {
+    fallbackEl.hidden = viewport.webglAvailable;
+  }
+
+  const workerBridge = new StudioWorkerBridge();
+  let toastTimer: number | null = null;
+  const notify = (message: string, kind: "info" | "error" = "info") => {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.dataset.kind = kind;
+    toastEl.hidden = false;
+    if (toastTimer !== null && typeof window !== "undefined") {
+      window.clearTimeout(toastTimer);
+    }
+    if (typeof window !== "undefined") {
+      toastTimer = window.setTimeout(() => {
+        if (toastEl) toastEl.hidden = true;
+      }, 3200);
+    }
+  };
+
+  let closeActiveModal: (() => void) | null = null;
+  const openDefaultExport = () => {
+    if (!modalSlot) return;
+    closeActiveModal?.();
+    closeActiveModal = openExportModal(modalSlot, store, {
+      dispatchWorker: (req) => workerBridge.dispatch(req),
+      capturePngDataUrl: (scale) => viewport.capturePngDataUrl(scale),
+      onNotify: notify,
+    });
+  };
+  const openDefaultPresets = () => {
+    if (!modalSlot) return;
+    closeActiveModal?.();
+    closeActiveModal = openPresetsModal(modalSlot, store, {
+      onNotify: notify,
+    });
+  };
+  const mountDefaultView = (
+    view: "library" | "notes" | "help",
+    el: HTMLElement
+  ): (() => void) => {
+    switch (view) {
+      case "library":
+        return mountLibraryView(el, store, {
+          onNotify: notify,
+          captureThumbnail: () => viewport.capturePngDataUrl(1),
+        });
+      case "notes":
+        return mountNotesView(el, store, { onNotify: notify });
+      case "help":
+        return mountHelpView(el, store);
+    }
+  };
+
+  const headerCtrl = headerEl
+    ? createHeader(headerEl, store, {
+        captureThumbnail: () => viewport.capturePngDataUrl(1),
+        onOpenExport: () =>
+          hooks.onOpenExport ? hooks.onOpenExport() : openDefaultExport(),
+        onNotify: notify,
+      })
+    : null;
+
+  const railCtrl = railEl ? createRail(railEl, store) : null;
+
+  const inspectorCtrl = inspectorEl
+    ? createInspector(inspectorEl, store, {
+        onOpenExport: () =>
+          hooks.onOpenExport ? hooks.onOpenExport() : openDefaultExport(),
+        onOpenPresets: () =>
+          hooks.onOpenPresets ? hooks.onOpenPresets() : openDefaultPresets(),
+        onNotify: notify,
+      })
+    : null;
+
+  // View panels & Task 12 view mounting
+  const mountedViewCleanups = new Map<StudioView, () => void>();
+
+  const syncViewPanels = () => {
+    for (const view of ["studio", "library", "notes", "help"] as const) {
+      const el = viewPanels[view];
+      if (!el) continue;
+      const isActive = store.activeView === view;
+      el.hidden = !isActive;
+
+      if (view !== "studio") {
+        const prevCleanup = mountedViewCleanups.get(view);
+        if (prevCleanup) {
+          prevCleanup();
+          mountedViewCleanups.delete(view);
+        }
+        if (isActive) {
+          const mounter = hooks.onMountView ?? mountDefaultView;
+          const cleanup = mounter(view, el);
+          if (typeof cleanup === "function") {
+            mountedViewCleanups.set(view, cleanup);
+          }
+        }
+      }
+    }
+    if (inspectorEl) {
+      inspectorEl.hidden = store.activeView !== "studio";
+    }
+    if (resizerEl) {
+      resizerEl.hidden = store.activeView !== "studio";
+    }
+    if (store.activeView === "studio") {
+      viewport.resize();
+    }
+  };
+
+  // Floating Viewport Toolbar
+  const syncToolbar = () => {
+    if (!toolbarEl) return;
+    const slicingBtn = toolbarEl.querySelector<HTMLButtonElement>('[data-vp-action="slicing"]');
+    const lightBtn = toolbarEl.querySelector<HTMLButtonElement>('[data-vp-action="light"]');
+    const kitBtn = toolbarEl.querySelector<HTMLButtonElement>('[data-vp-action="kit"]');
+    const flipBtn = toolbarEl.querySelector<HTMLButtonElement>('[data-vp-action="flip"]');
+    const cutBtn = toolbarEl.querySelector<HTMLButtonElement>('[data-vp-action="cut"]');
+
+    slicingBtn?.classList.toggle("is-active", store.slicingPreview);
+    slicingBtn?.setAttribute("aria-pressed", String(store.slicingPreview));
+
+    lightBtn?.classList.toggle("is-active", store.lightOn);
+    lightBtn?.setAttribute("aria-pressed", String(store.lightOn));
+
+    kitBtn?.classList.toggle("is-active", store.showKit);
+    kitBtn?.setAttribute("aria-pressed", String(store.showKit));
+
+    const flipped = store.getActivePart().flipped;
+    flipBtn?.classList.toggle("is-active", flipped);
+    flipBtn?.setAttribute("aria-pressed", String(flipped));
+
+    cutBtn?.classList.toggle("is-active", store.cutPlane.enabled);
+    cutBtn?.setAttribute("aria-pressed", String(store.cutPlane.enabled));
+
+    if (cutPopoverEl) {
+      const enabledChk = cutPopoverEl.querySelector<HTMLInputElement>("[data-cut-enabled]");
+      const rotZ = cutPopoverEl.querySelector<HTMLInputElement>("[data-cut-rotz]");
+      const rotX = cutPopoverEl.querySelector<HTMLInputElement>("[data-cut-rotx]");
+      const offset = cutPopoverEl.querySelector<HTMLInputElement>("[data-cut-offset]");
+      const flipChk = cutPopoverEl.querySelector<HTMLInputElement>("[data-cut-flip]");
+      if (enabledChk) enabledChk.checked = store.cutPlane.enabled;
+      if (rotZ) rotZ.value = String(store.cutPlane.rotZDeg);
+      if (rotX) rotX.value = String(store.cutPlane.rotXDeg);
+      if (offset) offset.value = String(store.cutPlane.offsetMm);
+      if (flipChk) flipChk.checked = Boolean(store.cutPlane.flip);
+    }
+  };
+
+  // Slicing Preview Overlay
+  const syncSlicerOverlay = () => {
+    if (!slicerOverlayEl) return;
+    slicerOverlayEl.hidden = !store.slicingPreview;
+    if (!store.slicingPreview) return;
+
+    const slice = store.lastSlice;
+    const total = slice?.totalLayers ?? 0;
+    const curLayer = total > 0 ? Math.max(1, Math.min(total, store.maxLayer || total)) : 0;
+
+    const layerSlider = slicerOverlayEl.querySelector<HTMLInputElement>("[data-layer-scrub]");
+    const layerLabel = slicerOverlayEl.querySelector<HTMLElement>("[data-layer-label]");
+    const estCard = slicerOverlayEl.querySelector<HTMLElement>("[data-vp-estimates]");
+    const legendEl = slicerOverlayEl.querySelector<HTMLElement>("[data-slowdown-legend]");
+
+    if (layerSlider) {
+      layerSlider.min = total > 0 ? "1" : "0";
+      layerSlider.max = String(total);
+      layerSlider.value = String(curLayer);
+      layerSlider.disabled = total === 0;
+    }
+    if (layerLabel) {
+      layerLabel.textContent = i18n("Layer {k} / {n}", { k: curLayer, n: total });
+    }
+
+    slicerOverlayEl
+      .querySelectorAll<HTMLButtonElement>("[data-tp-mode]")
+      .forEach((btn) => {
+        const active = btn.dataset.tpMode === store.toolpathMode;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+
+    slicerOverlayEl
+      .querySelectorAll<HTMLButtonElement>("[data-tp-color]")
+      .forEach((btn) => {
+        const active = btn.dataset.tpColor === store.toolpathColorBy;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+
+    if (legendEl) {
+      legendEl.hidden = store.toolpathColorBy !== "slowdown";
+    }
+
+    if (estCard) {
+      if (slice) {
+        const modeBadge =
+          slice.modeUsed === "spiral"
+            ? slice.wallModeUsed === "corrugada"
+              ? `${i18n("Spiral Vase")} · ${i18n("Double Wavy Wall")}`
+              : i18n("Spiral Vase")
+            : `${i18n("Normal Mode")} · Solid`;
+        estCard.innerHTML = `
+          <div class="dm-est-badge">${modeBadge}</div>
+          ${slice.fallbackReason ? `<div class="dm-est-warn">${slice.fallbackReason}</div>` : ""}
+          <div class="dm-est-stats">
+            <span>H ${fmtNum(slice.stats.heightMm, 1)} mm</span>
+            <span>Wall ${fmtNum(slice.stats.effectiveWallMm, 2)} mm</span>
+            <span>${formatDuration(slice.stats.estimatedSeconds)}</span>
+            <span>${fmtNum(slice.stats.filamentGrams, 1)} g (${fmtNum(slice.stats.filamentMeters, 1)} m)</span>
+          </div>
+        `;
+      } else {
+        estCard.innerHTML = `<div class="dm-est-badge">Slicing…</div>`;
+      }
+    }
+  };
+
+  // Render 3D scene (Geometry or Toolpath)
+  let meshMeshes: THREE.Mesh[] = [];
+  let latestGeomSeq = 0;
+  let latestSliceSeq = 0;
+  let geomRaf = 0;
+  let sliceDebounceTimer: number | null = null;
+  let hasFittedOnce = false;
+
+  const renderFallbackSvg = () => {
+    if (!fallbackSvg) return;
+    const part = store.getActivePart();
+    const pathD = profileToSvgPath(part.rings, 220, 240);
+    fallbackSvg.innerHTML = `
+      <path d="${pathD}" fill="rgba(91,75,255,0.22)" stroke="#8b7dff" stroke-width="2.2" stroke-linejoin="round" />
+    `;
+  };
+
+  const renderToolpathIntoViewport = () => {
+    if (!viewport.webglAvailable || !store.lastSlice) return;
+    clearThreeGroup(viewport.partGroup);
+    meshMeshes = [];
+    const active = store.getActivePart();
+    const tpObj = buildToolpathVisual(store.lastSlice, {
+      mode: store.toolpathMode,
+      colorBy: store.toolpathColorBy,
+      maxLayer: store.maxLayer || store.lastSlice.totalLayers,
+      brandColor: active.color || "#5b4bff",
+      nozzleMm: store.project.slicer.nozzleMm,
+    });
+    viewport.partGroup.add(tpObj);
+    viewport.renderOnce();
+  };
+
+  const rebuildMeshViewport = async (previewOnly = false) => {
+    renderFallbackSvg();
+    if (store.slicingPreview) {
+      renderToolpathIntoViewport();
+      return;
+    }
+    if (!viewport.webglAvailable) return;
+
+    const seq = ++latestGeomSeq;
+    const parts = store.project.parts;
+    const builtGeoms: THREE.BufferGeometry[] = [];
+
+    for (const part of parts) {
+      if (seq !== latestGeomSeq) {
+        for (const g of builtGeoms) g.dispose();
+        return;
+      }
+      builtGeoms.push(buildPartGeometrySync(part, { previewOnly }));
+    }
+
+    if (seq !== latestGeomSeq) {
+      for (const g of builtGeoms) g.dispose();
+      return;
+    }
+
+    clearThreeGroup(viewport.partGroup);
+    meshMeshes = [];
+
+    let yCursor = 0;
+    let xSconceOffset = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const geom = builtGeoms[i];
+      const mat = createPartMaterial(part.finish, part.color);
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.name = `part-${part.id}`;
+
+      if (part.category === "mesa" && i > 0) {
+        if (part.role === "cupula") {
+          yCursor = Math.max(0, parts[0].height - 16);
+          mesh.position.y = yCursor;
+        } else if (part.role === "difusor") {
+          mesh.position.y = Math.max(0, parts[0].height - 12);
+        }
+      } else if (part.category === "arandela" && (part.role === "tray" || part.role === "plate")) {
+        xSconceOffset += (part.maxDiameter || 120) + 25;
+        mesh.position.x = xSconceOffset;
+      } else if (part.category === "modular" && part.role === "juncao") {
+        mesh.position.y = parts[0]?.height ?? 140;
+      }
+
+      viewport.partGroup.add(mesh);
+      meshMeshes.push(mesh);
+    }
+
+    applyCutPlane(meshMeshes, store.cutPlane);
+
+    if (store.showKit) {
+      const primary =
+        parts.find((p) => p.role === "cupula" || p.role === "arandela") ??
+        parts[0];
+      if (primary) {
+        const kitKind =
+          primary.category === "pendente"
+            ? "pendant"
+            : primary.category === "arandela"
+              ? "sconce"
+              : "lamp";
+        const kitGroup = buildVisualKitGroup(kitKind, primary);
+        viewport.partGroup.add(kitGroup);
+      }
+    }
+
+    updateBulbLight(viewport.partGroup, store.lightOn);
+
+    if (!hasFittedOnce) {
+      hasFittedOnce = true;
+      viewport.fitView();
+    } else {
+      viewport.renderOnce();
+    }
+  };
+
+  const runSliceForActivePart = async () => {
+    const seq = ++latestSliceSeq;
+    const part = store.getActivePart();
+    const res = await workerBridge.dispatch({
+      type: "slice-part",
+      part,
+      config: store.project.slicer,
+      customFilaments: store.prefs.customFilaments,
+    });
+    if (seq !== latestSliceSeq) return;
+    if (res.ok && res.type === "slice-part") {
+      store.setLastSlice(res.result);
+      hooks.onSliceUpdated?.(res.result);
+      if (store.slicingPreview) {
+        renderToolpathIntoViewport();
+      }
+    }
+  };
+
+  const scheduleGeometryRebuild = () => {
+    if (typeof requestAnimationFrame !== "function") {
+      void rebuildMeshViewport(false);
+      return;
+    }
+    if (geomRaf) return;
+    geomRaf = requestAnimationFrame(() => {
+      geomRaf = 0;
+      void rebuildMeshViewport(false);
+    });
+  };
+
+  const scheduleSlice = () => {
+    if (typeof window === "undefined") {
+      void runSliceForActivePart();
+      return;
+    }
+    if (sliceDebounceTimer !== null) {
+      window.clearTimeout(sliceDebounceTimer);
+    }
+    sliceDebounceTimer = window.setTimeout(() => {
+      sliceDebounceTimer = null;
+      void runSliceForActivePart();
+    }, 110);
+  };
+
+  // Wire toolbar & cut popover & slicer overlay listeners
+  const onToolbarClick = (e: Event) => {
+    const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-vp-action]");
+    const action = btn?.dataset.vpAction;
+    if (!action) return;
+
+    switch (action) {
+      case "fit":
+        viewport.fitView();
+        break;
+      case "slicing":
+        store.setViewportState({ slicingPreview: !store.slicingPreview });
+        if (!store.slicingPreview) {
+          void rebuildMeshViewport(false);
+        } else if (store.lastSlice) {
+          renderToolpathIntoViewport();
+        } else {
+          void runSliceForActivePart();
+        }
+        break;
+      case "light":
+        store.setViewportState({ lightOn: !store.lightOn });
+        updateBulbLight(viewport.partGroup, store.lightOn);
+        viewport.renderOnce();
+        break;
+      case "kit":
+        store.setViewportState({ showKit: !store.showKit });
+        void rebuildMeshViewport(false);
+        break;
+      case "flip":
+        store.updateActivePart((p) => {
+          p.flipped = !p.flipped;
+        });
+        break;
+      case "cut":
+        if (cutPopoverEl) {
+          cutPopoverEl.hidden = !cutPopoverEl.hidden;
+        }
+        break;
+    }
+  };
+
+  const onCutInput = (e: Event) => {
+    const target = e.target as HTMLInputElement | null;
+    if (!target) return;
+    if (target.hasAttribute("data-cut-enabled")) {
+      store.setViewportState({
+        cutPlane: { ...store.cutPlane, enabled: target.checked },
+      });
+    } else if (target.hasAttribute("data-cut-flip")) {
+      store.setViewportState({
+        cutPlane: { ...store.cutPlane, flip: target.checked },
+      });
+    } else if (target.hasAttribute("data-cut-rotz")) {
+      store.setViewportState({
+        cutPlane: { ...store.cutPlane, rotZDeg: Number(target.value) || 0 },
+      });
+    } else if (target.hasAttribute("data-cut-rotx")) {
+      store.setViewportState({
+        cutPlane: { ...store.cutPlane, rotXDeg: Number(target.value) || 0 },
+      });
+    } else if (target.hasAttribute("data-cut-offset")) {
+      store.setViewportState({
+        cutPlane: { ...store.cutPlane, offsetMm: Number(target.value) || 0 },
+      });
+    }
+    applyCutPlane(meshMeshes, store.cutPlane);
+    viewport.renderOnce();
+  };
+
+  const onSlicerOverlayInput = (e: Event) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    if (target instanceof HTMLInputElement && target.hasAttribute("data-layer-scrub")) {
+      store.setViewportState({ maxLayer: Number(target.value) || 0 });
+      renderToolpathIntoViewport();
+      return;
+    }
+
+    const modeBtn = target.closest<HTMLButtonElement>("[data-tp-mode]");
+    if (modeBtn?.dataset.tpMode) {
+      store.setViewportState({
+        toolpathMode: modeBtn.dataset.tpMode as "line" | "bead",
+      });
+      renderToolpathIntoViewport();
+      return;
+    }
+
+    const colorBtn = target.closest<HTMLButtonElement>("[data-tp-color]");
+    if (colorBtn?.dataset.tpColor) {
+      store.setViewportState({
+        toolpathColorBy: colorBtn.dataset.tpColor as "brand" | "speed" | "slowdown",
+      });
+      renderToolpathIntoViewport();
+    }
+  };
+
+  // Resizable inspector handle
+  let resizingInspector = false;
+  const onResizerDown = (e: PointerEvent) => {
+    resizingInspector = true;
+    resizerEl?.setPointerCapture?.(e.pointerId);
+  };
+  const onResizerMove = (e: PointerEvent) => {
+    if (!resizingInspector || !inspectorEl) return;
+    const width = Math.max(280, Math.min(540, window.innerWidth - e.clientX));
+    inspectorEl.style.width = `${width}px`;
+    viewport.resize();
+  };
+  const onResizerUp = (e: PointerEvent) => {
+    if (!resizingInspector) return;
+    resizingInspector = false;
+    resizerEl?.releasePointerCapture?.(e.pointerId);
+  };
+
+  // Keyboard shortcuts
+  const onKeyDown = (e: KeyboardEvent) => {
+    const activeEl = document.activeElement as HTMLElement | null;
+    const targetEl = e.target as HTMLElement | null;
+    const isTyping = (el: HTMLElement | null) =>
+      Boolean(
+        el &&
+          (el.tagName === "INPUT" ||
+            el.tagName === "TEXTAREA" ||
+            el.tagName === "SELECT" ||
+            el.isContentEditable)
+      );
+    if (isTyping(activeEl) || isTyping(targetEl)) {
+      return;
+    }
+
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) store.redo();
+      else store.undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      store.redo();
+      return;
+    }
+    if (mod || e.altKey) return;
+
+    if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      viewport.fitView();
+    } else if (e.key === "s" || e.key === "S") {
+      e.preventDefault();
+      store.setViewportState({ slicingPreview: !store.slicingPreview });
+      if (!store.slicingPreview) {
+        void rebuildMeshViewport(false);
+      } else if (store.lastSlice) {
+        renderToolpathIntoViewport();
+      } else {
+        void runSliceForActivePart();
+      }
+    } else if (e.key === "l" || e.key === "L") {
+      e.preventDefault();
+      store.setViewportState({ lightOn: !store.lightOn });
+      updateBulbLight(viewport.partGroup, store.lightOn);
+      viewport.renderOnce();
+    } else if (e.key === "?") {
+      e.preventDefault();
+      store.setView(store.activeView === "help" ? "studio" : "help");
+    }
+  };
+
+  toolbarEl?.addEventListener("click", onToolbarClick);
+  cutPopoverEl?.addEventListener("input", onCutInput);
+  cutPopoverEl?.addEventListener("change", onCutInput);
+  slicerOverlayEl?.addEventListener("click", onSlicerOverlayInput);
+  slicerOverlayEl?.addEventListener("input", onSlicerOverlayInput);
+  resizerEl?.addEventListener("pointerdown", onResizerDown);
+  window.addEventListener("pointermove", onResizerMove);
+  window.addEventListener("pointerup", onResizerUp);
+  window.addEventListener("keydown", onKeyDown);
+
+  const unsub = store.subscribe((ev) => {
+    if (ev.reason === "view") {
+      syncViewPanels();
+    }
+    if (ev.reason === "prefs") {
+      viewport.setTheme(store.theme === "dark");
+    }
+    if (ev.reason === "viewport" || ev.reason === "slice" || ev.reason === "project") {
+      syncToolbar();
+      syncSlicerOverlay();
+    }
+    if (ev.geometryDirty) {
+      scheduleGeometryRebuild();
+    }
+    if (ev.sliceDirty) {
+      scheduleSlice();
+    }
+  });
+
+  // Initial render (mesh immediately, slice deferred slightly so first paint isn't blocked)
+  syncViewPanels();
+  syncToolbar();
+  syncSlicerOverlay();
+  void rebuildMeshViewport(false);
+  scheduleSlice();
+
+  // Async ?project= hydration from IndexedDB
+  if (urlMeta.projectId) {
+    void getProject(urlMeta.projectId)
+      .then((saved) => {
+        if (saved) {
+          store.replaceProject(saved.state, { resetHistory: true, dirty: false });
+        }
+      })
+      .catch(() => {
+        // Keep default project if IndexedDB load fails
+      });
+  }
+
+  return {
+    store,
+    viewport,
+    getSlot(name) {
+      if (name === "modal") return modalSlot;
+      return viewPanels[name] ?? null;
+    },
+    setHooks(nextHooks) {
+      hooks = { ...hooks, ...nextHooks };
+      syncViewPanels();
+    },
+    notify,
+    dispose() {
+      if (geomRaf && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(geomRaf);
+      }
+      if (sliceDebounceTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(sliceDebounceTimer);
+      }
+      if (toastTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(toastTimer);
+      }
+      for (const cleanup of mountedViewCleanups.values()) {
+        cleanup();
+      }
+      mountedViewCleanups.clear();
+      closeActiveModal?.();
+      closeActiveModal = null;
+
+      unsub();
+      toolbarEl?.removeEventListener("click", onToolbarClick);
+      cutPopoverEl?.removeEventListener("input", onCutInput);
+      cutPopoverEl?.removeEventListener("change", onCutInput);
+      slicerOverlayEl?.removeEventListener("click", onSlicerOverlayInput);
+      slicerOverlayEl?.removeEventListener("input", onSlicerOverlayInput);
+      resizerEl?.removeEventListener("pointerdown", onResizerDown);
+      window.removeEventListener("pointermove", onResizerMove);
+      window.removeEventListener("pointerup", onResizerUp);
+      window.removeEventListener("keydown", onKeyDown);
+
+      headerCtrl?.dispose();
+      railCtrl?.dispose();
+      inspectorCtrl?.dispose();
+      workerBridge.dispose();
+      clearThreeGroup(viewport.partGroup);
+      viewport.dispose();
+    },
+  };
+}
+
+if (typeof document !== "undefined") {
+  const autoRoot = document.querySelector<HTMLElement>("[data-studio-root]");
+  if (autoRoot) {
+    createStudioApp(autoRoot);
+  }
+}

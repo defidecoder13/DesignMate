@@ -1,0 +1,116 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/archivo/600.css";
+@import "@fontsource/archivo/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+:root,
+[data-theme="dark"] {
+  --bg-obsidian: #0e0e13;
+  --bg-canvas: #0e0e13;
+  --surface-1: #161821;
+  --surface-2: #1e212e;
+  --surface-3: #262a3b;
+  --surface-glass: rgba(22, 24, 33, 0.82);
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --accent: #5b4bff;
+  --accent-hover: #6c5ce7;
+  --accent-soft: rgba(91, 75, 255, 0.18);
+  --accent-glow: rgba(108, 92, 231, 0.35);
+
+  --text-primary: #f3f4f8;
+  --text-secondary: #a2a8bd;
+  --text-muted: #6f768d;
+  --text-on-accent: #ffffff;
+
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #60a5fa;
+
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Archivo", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 9999px;
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.55);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f4f5f9;
+  --surface-1: #ffffff;
+  --surface-2: #eceef5;
+  --surface-3: #dfe3ee;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+
+  --border-subtle: rgba(15, 18, 30, 0.09);
+  --border-strong: rgba(15, 18, 30, 0.18);
+
+  --accent: #5b4bff;
+  --accent-hover: #4938e6;
+  --accent-soft: rgba(91, 75, 255, 0.12);
+  --accent-glow: rgba(91, 75, 255, 0.22);
+
+  --text-primary: #141621;
+  --text-secondary: #4e556c;
+  --text-muted: #788099;
+  --text-on-accent: #ffffff;
+
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: #2563eb;
+
+  --shadow-sm: 0 2px 8px rgba(15, 18, 30, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 18, 30, 0.1);
+  --shadow-lg: 0 20px 48px rgba(15, 18, 30, 0.14);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[hidden] {
+  display: none !important;
+}
