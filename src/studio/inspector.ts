@@ -1396,7 +1396,7 @@ export function createInspector(
       <section class="dm-card">
         <div class="dm-card-head">
           <h3>Machine &amp; Filament</h3>
-          <button type="button" class="dm-link-btn" data-action="open-presets">Manage Presets</button>
+          <button type="button" class="dm-link-btn" data-action="open-presets">Manage presets / calibration</button>
         </div>
 
         <label class="dm-field">

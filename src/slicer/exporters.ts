@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import * as THREE from "three";
 import type {
+  FilamentProfile,
   PrinterProfile,
   SlicerConfig,
   SliceResult,
@@ -616,9 +617,10 @@ function substituteGcodeMacros(
 export function exportGcodeText(
   slice: SliceResult,
   printer: PrinterProfile,
-  cfg: SlicerConfig
+  cfg: SlicerConfig,
+  customFilaments?: FilamentProfile[]
 ): string {
-  const filament = resolveFilamentConfig(cfg.filamentId);
+  const filament = resolveFilamentConfig(cfg.filamentId, customFilaments);
   const bedTemp = Math.round(clamp(cfg.bedTempC, 0, 150));
   const nozzleTemp = Math.round(clamp(cfg.nozzleTempC, 0, 350));
   const fanPwm = Math.round(clamp(cfg.fanPercent, 0, 100) * 2.55);
@@ -816,9 +818,10 @@ export function exportGcodeText(
 function buildSliceInfoConfigXml(
   slice: SliceResult,
   printer: PrinterProfile,
-  cfg: SlicerConfig
+  cfg: SlicerConfig,
+  customFilaments?: FilamentProfile[]
 ): string {
-  const filament = resolveFilamentConfig(cfg.filamentId);
+  const filament = resolveFilamentConfig(cfg.filamentId, customFilaments);
   const prediction = Math.round(slice.stats.estimatedSeconds);
   const weightG = slice.stats.filamentGrams.toFixed(2);
   const usedM = slice.stats.filamentMeters.toFixed(3);
@@ -847,9 +850,10 @@ function buildSliceInfoConfigXml(
 function buildProjectSettingsJson(
   slice: SliceResult,
   printer: PrinterProfile,
-  cfg: SlicerConfig
+  cfg: SlicerConfig,
+  customFilaments?: FilamentProfile[]
 ): string {
-  const filament = resolveFilamentConfig(cfg.filamentId);
+  const filament = resolveFilamentConfig(cfg.filamentId, customFilaments);
   return JSON.stringify(
     {
       printer_model: printer.name,
@@ -882,7 +886,8 @@ export function exportGcode3mf(
   slice: SliceResult,
   geometry: THREE.BufferGeometry,
   printer: PrinterProfile,
-  cfg: SlicerConfig
+  cfg: SlicerConfig,
+  customFilaments?: FilamentProfile[]
 ): Uint8Array {
   const mesh = extractPrintMeshData(geometry, true);
   const modelXml = serialize3mfModelXml([
@@ -896,11 +901,11 @@ export function exportGcode3mf(
     },
   ]);
 
-  const gcodeText = exportGcodeText(slice, printer, cfg);
+  const gcodeText = exportGcodeText(slice, printer, cfg, customFilaments);
   const gcodeBytes = strToU8(gcodeText);
   const md5Hex = computeMd5Hex(gcodeBytes);
-  const sliceInfoXml = buildSliceInfoConfigXml(slice, printer, cfg);
-  const projectSettingsJson = buildProjectSettingsJson(slice, printer, cfg);
+  const sliceInfoXml = buildSliceInfoConfigXml(slice, printer, cfg, customFilaments);
+  const projectSettingsJson = buildProjectSettingsJson(slice, printer, cfg, customFilaments);
 
   return zipSync(
     {

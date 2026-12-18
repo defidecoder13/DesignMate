@@ -28,6 +28,8 @@ import { createViewport, type ViewportController } from "../viewport/scene";
 import { buildToolpathVisual } from "../viewport/toolpathView";
 import { createHeader } from "./header";
 import { createInspector } from "./inspector";
+import { openExportModal } from "./modals/exportModal";
+import { openPresetsModal } from "./modals/presetsModal";
 import { createRail } from "./rail";
 import {
   createStudioStore,
@@ -36,6 +38,9 @@ import {
   type StudioStore,
   type StudioView,
 } from "./store";
+import { mountHelpView } from "./views/helpView";
+import { mountLibraryView } from "./views/libraryView";
+import { mountNotesView } from "./views/notesView";
 
 export * from "./store";
 
@@ -257,10 +262,45 @@ export function createStudioApp(
     }
   };
 
+  let closeActiveModal: (() => void) | null = null;
+  const openDefaultExport = () => {
+    if (!modalSlot) return;
+    closeActiveModal?.();
+    closeActiveModal = openExportModal(modalSlot, store, {
+      dispatchWorker: (req) => workerBridge.dispatch(req),
+      capturePngDataUrl: (scale) => viewport.capturePngDataUrl(scale),
+      onNotify: notify,
+    });
+  };
+  const openDefaultPresets = () => {
+    if (!modalSlot) return;
+    closeActiveModal?.();
+    closeActiveModal = openPresetsModal(modalSlot, store, {
+      onNotify: notify,
+    });
+  };
+  const mountDefaultView = (
+    view: "library" | "notes" | "help",
+    el: HTMLElement
+  ): (() => void) => {
+    switch (view) {
+      case "library":
+        return mountLibraryView(el, store, {
+          onNotify: notify,
+          captureThumbnail: () => viewport.capturePngDataUrl(1),
+        });
+      case "notes":
+        return mountNotesView(el, store, { onNotify: notify });
+      case "help":
+        return mountHelpView(el, store);
+    }
+  };
+
   const headerCtrl = headerEl
     ? createHeader(headerEl, store, {
         captureThumbnail: () => viewport.capturePngDataUrl(1),
-        onOpenExport: () => hooks.onOpenExport?.(),
+        onOpenExport: () =>
+          hooks.onOpenExport ? hooks.onOpenExport() : openDefaultExport(),
         onNotify: notify,
       })
     : null;
@@ -269,8 +309,10 @@ export function createStudioApp(
 
   const inspectorCtrl = inspectorEl
     ? createInspector(inspectorEl, store, {
-        onOpenExport: () => hooks.onOpenExport?.(),
-        onOpenPresets: () => hooks.onOpenPresets?.(),
+        onOpenExport: () =>
+          hooks.onOpenExport ? hooks.onOpenExport() : openDefaultExport(),
+        onOpenPresets: () =>
+          hooks.onOpenPresets ? hooks.onOpenPresets() : openDefaultPresets(),
         onNotify: notify,
       })
     : null;
@@ -291,11 +333,10 @@ export function createStudioApp(
           prevCleanup();
           mountedViewCleanups.delete(view);
         }
-        if (hooks.onMountView) {
-          const cleanup = hooks.onMountView(view, el);
-          if (typeof cleanup === "function") {
-            mountedViewCleanups.set(view, cleanup);
-          }
+        const mounter = hooks.onMountView ?? mountDefaultView;
+        const cleanup = mounter(view, el);
+        if (typeof cleanup === "function") {
+          mountedViewCleanups.set(view, cleanup);
         }
       }
     }
@@ -826,6 +867,8 @@ export function createStudioApp(
         cleanup();
       }
       mountedViewCleanups.clear();
+      closeActiveModal?.();
+      closeActiveModal = null;
 
       unsub();
       toolbarEl?.removeEventListener("click", onToolbarClick);

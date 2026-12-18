@@ -46,6 +46,7 @@ export interface ExportArtifactRequest {
   format: ExportArtifactFormat;
   part?: PieceModel;
   parts?: Array<{ name: string; part: PieceModel }>;
+  detailDeviationMm?: number;
   arrangeBuildPlate?: boolean;
   config?: SlicerConfig;
   printer?: PrinterProfile;
@@ -283,8 +284,15 @@ function handleExportArtifact(
     throw new Error("export-artifact requires at least one part");
   }
 
+  const geomOpts =
+    typeof req.detailDeviationMm === "number" && req.detailDeviationMm > 0
+      ? { detailDeviationMm: req.detailDeviationMm }
+      : undefined;
+
   if (req.format === "stl") {
-    const builts = partEntries.map((entry) => buildPartGeometryForWorker(entry.part));
+    const builts = partEntries.map((entry) =>
+      buildPartGeometryForWorker(entry.part, geomOpts)
+    );
     const geoms = builts.map((b) => b.geometry);
     const targetGeom = mergeGeometriesForStl(geoms);
     try {
@@ -308,7 +316,7 @@ function handleExportArtifact(
   if (req.format === "3mf") {
     const builts = partEntries.map((entry) => ({
       name: entry.name,
-      built: buildPartGeometryForWorker(entry.part),
+      built: buildPartGeometryForWorker(entry.part, geomOpts),
     }));
     try {
       const bytes = export3mf(
@@ -340,7 +348,7 @@ function handleExportArtifact(
     req.slice ?? slicePartToToolpath(primaryPart, req.config, req.customFilaments);
 
   if (req.format === "gcode") {
-    const text = exportGcodeText(slice, printer, req.config);
+    const text = exportGcodeText(slice, printer, req.config, req.customFilaments);
     return {
       response: {
         id: req.id,
@@ -353,9 +361,15 @@ function handleExportArtifact(
     };
   }
 
-  const built = buildPartGeometryForWorker(primaryPart);
+  const built = buildPartGeometryForWorker(primaryPart, geomOpts);
   try {
-    const bytes = exportGcode3mf(slice, built.geometry, printer, req.config);
+    const bytes = exportGcode3mf(
+      slice,
+      built.geometry,
+      printer,
+      req.config,
+      req.customFilaments
+    );
     return {
       response: {
         id: req.id,
