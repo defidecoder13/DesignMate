@@ -8,6 +8,8 @@ export interface ToolpathVisualOptions {
   brandColor: string;
   nozzleMm: number;
   prebuildAllLayers?: boolean;
+  /** Render lines with fixed studio shading and see-through back faces (showcase style). */
+  xray?: boolean;
 }
 
 interface ExtractedSegment {
@@ -220,6 +222,7 @@ function buildLineSegmentsMesh(
   const n = segments.length;
   const positions = new Float32Array(n * 6);
   const colors = new Float32Array(n * 6);
+  const normals = options.xray ? new Float32Array(n * 6) : null;
   const tmpColor = new THREE.Color();
   const layerDrawCounts = new Array<number>(Math.max(1, totalLayers)).fill(0);
 
@@ -250,6 +253,18 @@ function buildLineSegmentsMesh(
     colors[pOff + 4] = tmpColor.g;
     colors[pOff + 5] = tmpColor.b;
 
+    if (normals) {
+      // Radial normals around the vertical print axis give each line a stable studio shade.
+      const na = Math.hypot(seg.ax, seg.az) || 1;
+      const nb = Math.hypot(seg.bx, seg.bz) || 1;
+      normals[pOff] = seg.ax / na;
+      normals[pOff + 1] = 0;
+      normals[pOff + 2] = seg.az / na;
+      normals[pOff + 3] = seg.bx / nb;
+      normals[pOff + 4] = 0;
+      normals[pOff + 5] = seg.bz / nb;
+    }
+
     if (seg.layerIndex >= 0 && seg.layerIndex < layerDrawCounts.length) {
       layerDrawCounts[seg.layerIndex] = (i + 1) * 2;
     }
@@ -268,12 +283,42 @@ function buildLineSegmentsMesh(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  if (normals) {
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  }
   geometry.setDrawRange(0, n * 2);
   geometry.computeBoundingSphere();
 
-  const material = new THREE.LineBasicMaterial({
-    vertexColors: true,
-  });
+  const material = options.xray
+    ? new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        vertexShader: `
+attribute vec3 color;
+varying vec3 vCol;
+varying float vLuz;
+varying float vFrente;
+void main() {
+  vec3 n = normalize(normalMatrix * normal);
+  vLuz = 0.22 + 0.78 * max(dot(n, normalize(vec3(-0.45, 0.55, 0.70))), 0.0);
+  vFrente = smoothstep(-0.2, 0.2, n.z);
+  vCol = color;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+        fragmentShader: `
+varying vec3 vCol;
+varying float vLuz;
+varying float vFrente;
+void main() {
+  gl_FragColor = vec4(vCol * mix(1.0, vLuz, 1.0), mix(0.1, 1.0, vFrente));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+      })
+    : new THREE.LineBasicMaterial({
+        vertexColors: true,
+      });
 
   const lineSegs = new THREE.LineSegments(geometry, material);
   lineSegs.name = "toolpath-lines";

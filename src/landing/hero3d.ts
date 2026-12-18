@@ -79,8 +79,8 @@ export function renderProfileFallbackSvg(
   }
   dParts.push("Z");
 
-  const stroke = options.stroke ?? "#9d92ff";
-  const fill = options.fill ?? "rgba(91, 75, 255, 0.22)";
+  const stroke = options.stroke ?? "#8b84ff";
+  const fill = options.fill ?? "rgba(79, 70, 229, 0.22)";
   const ratio = Math.max(0.02, Math.min(1, options.layerRatio ?? 1));
 
   let linesMarkup = "";
@@ -93,14 +93,14 @@ export function renderProfileFallbackSvg(
       const y = botY - t * spanY;
       const hw = Math.max(8, samples[idx] * maxHalfW);
       lines.push(
-        `<line x1="${(cx - hw).toFixed(1)}" y1="${y.toFixed(1)}" x2="${(cx + hw).toFixed(1)}" y2="${y.toFixed(1)}" stroke="#a79cff" stroke-width="2" stroke-opacity="0.85" />`
+        `<line x1="${(cx - hw).toFixed(1)}" y1="${y.toFixed(1)}" x2="${(cx + hw).toFixed(1)}" y2="${y.toFixed(1)}" stroke="#8b84ff" stroke-width="2" stroke-opacity="0.85" />`
       );
     }
     linesMarkup = lines.join("");
   }
 
   svg.innerHTML = `
-    <path d="${dParts.join(" ")}" fill="${options.toolpath ? "rgba(91,75,255,0.08)" : fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="${dParts.join(" ")}" fill="${options.toolpath ? "rgba(79,70,229,0.1)" : fill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" />
     ${linesMarkup}
   `;
 }
@@ -112,7 +112,7 @@ export function renderProfileFallbackSvg(
 export function mountAssemblyIntoGroup(
   group: THREE.Group,
   parts: PieceModel[],
-  options: { previewOnly?: boolean; bulb?: boolean } = {}
+  options: { previewOnly?: boolean; bulb?: boolean; dense?: boolean } = {}
 ): void {
   clearThreeGroup(group);
   let yCursor = 0;
@@ -121,6 +121,7 @@ export function mountAssemblyIntoGroup(
     const part = parts[i];
     const built = buildPieceGeometry(part, {
       previewOnly: options.previewOnly ?? true,
+      dense: options.dense ?? false,
     });
     const mat = createPartMaterial(part.finish, part.color, {
       fastPreview: options.previewOnly ?? true,
@@ -156,16 +157,17 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
       createDefaultPart({
         category: "pendente",
         role: "cupula",
-        presetId: "cupPlisse",
-        height: 155,
-        maxDiameter: 165,
-        printTex: "ribbed",
-        fluteCount: 28,
-        fluteDepth: 2.8,
-        twist: 25,
+        presetId: "oblato",
+        height: 172,
+        maxDiameter: 164,
+        printTex: "wavy",
+        fluteDir: "diagonal",
+        fluteCount: 13,
+        fluteDepth: 8,
+        twist: 18,
         bottomOpen: true,
-        finish: "translucido",
-        color: "#efe6d8",
+        finish: "fosco",
+        color: "#e9e2d5",
       }),
     ];
   }
@@ -176,13 +178,14 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
         role: "vaso",
         presetId: "meiping",
         height: 205,
-        maxDiameter: 132,
+        maxDiameter: 136,
         printTex: "wavy",
-        fluteCount: 22,
-        fluteDepth: 2.6,
-        twist: 42,
-        finish: "ceramica",
-        color: "#c8b9eb",
+        fluteDir: "diagonal",
+        fluteCount: 16,
+        fluteDepth: 6.5,
+        twist: 48,
+        finish: "fosco",
+        color: "#e9e2d5",
       }),
     ];
   }
@@ -200,25 +203,27 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
         npTex: "onda",
         npFreq: 16,
         npZ: 1.1,
-        color: "#7c6bff",
+        color: "#f0e9dd",
       }),
     ];
   }
 
   // Lamp assembly
   const lamp = createFamilyAssembly("mesa");
-  lamp[0].height = 105;
-  lamp[0].maxDiameter = 98;
-  lamp[0].color = "#282b38";
+  lamp[0].height = 96;
+  lamp[0].maxDiameter = 92;
+  lamp[0].color = "#262a36";
   lamp[0].finish = "fosco";
   if (lamp[1]) {
-    lamp[1].height = 140;
-    lamp[1].maxDiameter = 140;
-    lamp[1].printTex = "ribbed";
-    lamp[1].fluteCount = 26;
-    lamp[1].fluteDepth = 2.4;
-    lamp[1].color = "#f1e6d2";
-    lamp[1].finish = "translucido";
+    lamp[1].height = 152;
+    lamp[1].maxDiameter = 150;
+    lamp[1].printTex = "wavy";
+    lamp[1].fluteDir = "diagonal";
+    lamp[1].fluteCount = 16;
+    lamp[1].fluteDepth = 6.5;
+    lamp[1].twist = 20;
+    lamp[1].color = "#ebe4d8";
+    lamp[1].finish = "fosco";
   }
   return lamp;
 }
@@ -227,7 +232,7 @@ const MODE_LABELS: Record<HeroMode, string> = {
   pendant: "Pendant · 3D Mesh",
   vase: "Vase · 3D Mesh",
   lamp: "Table Lamp · 3D Mesh",
-  gcode: "G-Code · Lit Bead Path",
+  gcode: "G-Code · Nozzle Path",
 };
 
 /**
@@ -286,7 +291,7 @@ export function initHero3d(doc: Document): LandingController {
           ? parts[0].height + parts[1].height - 10
           : primary.height;
       meta.textContent = isGcode
-        ? `H ${primary.height} mm · Spiral Bead`
+        ? `H ${primary.height} mm · Spiral Path`
         : `H ${Math.round(totalH)} mm · Ø ${Math.round(primary.maxDiameter)} mm`;
     }
 
@@ -300,11 +305,12 @@ export function initHero3d(doc: Document): LandingController {
         });
         const slice = slicePartToToolpath(primary, cfg);
         const visual = buildToolpathVisual(slice, {
-          mode: "bead",
+          mode: "line",
           colorBy: "brand",
           maxLayer: slice.totalLayers,
-          brandColor: "#7c6bff",
+          brandColor: "#dedad2",
           nozzleMm: cfg.nozzleMm,
+          xray: true,
         });
         viewport.partGroup.add(visual);
         viewport.fitView();
@@ -314,6 +320,7 @@ export function initHero3d(doc: Document): LandingController {
       if (viewport.webglAvailable) {
         mountAssemblyIntoGroup(viewport.partGroup, parts, {
           previewOnly: true,
+          dense: true,
           bulb: mode === "lamp" || mode === "pendant",
         });
         viewport.fitView();

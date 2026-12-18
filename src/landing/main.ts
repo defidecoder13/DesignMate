@@ -41,6 +41,23 @@ function initFaqAccordion(doc: Document): LandingController {
   };
 }
 
+function initHeaderScroll(doc: Document): LandingController {
+  const header = doc.querySelector<HTMLElement>("[data-site-header]");
+  if (!header || typeof window === "undefined") {
+    return { dispose() {} };
+  }
+  const sync = () => {
+    header.classList.toggle("is-scrolled", window.scrollY > 24);
+  };
+  sync();
+  window.addEventListener("scroll", sync, { passive: true });
+  return {
+    dispose() {
+      window.removeEventListener("scroll", sync);
+    },
+  };
+}
+
 function initClearLocalData(doc: Document): LandingController {
   const trigger = doc.querySelector<HTMLButtonElement>("[data-clear-local-trigger]");
   const confirmBtn = doc.querySelector<HTMLButtonElement>("[data-clear-local-confirm]");
@@ -98,6 +115,7 @@ function initClearLocalData(doc: Document): LandingController {
  */
 export function initLanding(doc: Document = document): LandingController {
   const controllers: LandingController[] = [
+    initHeaderScroll(doc),
     initHero3d(doc),
     initCompareSlider(doc),
     initCategoryShowcase(doc),

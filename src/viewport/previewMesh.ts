@@ -123,45 +123,45 @@ export function createPartMaterial(
     case "ceramica":
       material = new THREE.MeshPhysicalMaterial({
         color: baseColor,
-        roughness: 0.28,
-        metalness: 0.02,
-        clearcoat: 0.78,
-        clearcoatRoughness: 0.16,
+        roughness: 0.32,
+        metalness: 0.0,
+        clearcoat: 0.7,
+        clearcoatRoughness: 0.18,
         reflectivity: 0.7,
-        envMapIntensity: 0.95,
+        envMapIntensity: 1.0,
         side: THREE.DoubleSide,
       });
-      backfaceDarken = 0.42;
-      layerDepth = 0.07;
+      backfaceDarken = 0.35;
+      layerDepth = 0.06;
       break;
 
     case "fosco":
       material = new THREE.MeshStandardMaterial({
         color: baseColor,
-        roughness: 0.86,
-        metalness: 0.02,
-        envMapIntensity: 0.55,
+        roughness: 0.82,
+        metalness: 0,
+        envMapIntensity: 1.0,
         side: THREE.DoubleSide,
       });
-      backfaceDarken = 0.38;
-      layerDepth = 0.11;
+      backfaceDarken = 0.35;
+      layerDepth = 0.085;
       break;
 
     case "acetinado":
       material = new THREE.MeshPhysicalMaterial({
         color: baseColor,
-        roughness: 0.38,
-        metalness: 0.14,
-        sheen: 0.65,
-        sheenRoughness: 0.34,
-        sheenColor: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.35),
-        clearcoat: 0.25,
-        clearcoatRoughness: 0.28,
+        roughness: 0.42,
+        metalness: 0,
+        sheen: 0.34,
+        sheenRoughness: 0.4,
+        sheenColor: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.3),
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.32,
         envMapIntensity: 1.0,
         side: THREE.DoubleSide,
       });
-      backfaceDarken = 0.42;
-      layerDepth = 0.095;
+      backfaceDarken = 0.35;
+      layerDepth = 0.08;
       break;
 
     case "translucido":

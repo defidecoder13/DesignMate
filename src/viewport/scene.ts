@@ -48,8 +48,8 @@ function canCreateWebGLContext(): boolean {
 }
 
 function buildPlateGrid(dark: boolean): THREE.GridHelper {
-  const centerColor = dark ? 0x353b54 : 0xbcc3d9;
-  const lineColor = dark ? 0x1b1f2c : 0xdce1ed;
+  const centerColor = dark ? 0x3d4160 : 0xbcc3d9;
+  const lineColor = dark ? 0x20232e : 0xdce1ed;
   const grid = new THREE.GridHelper(320, 32, centerColor, lineColor);
   grid.position.y = -0.05;
   grid.name = "designmate-plate-grid";
@@ -76,15 +76,16 @@ function buildStudioBackdropTexture(dark: boolean): THREE.CanvasTexture | null {
   }
   if (!ctx) return null;
 
-  const grad = ctx.createRadialGradient(128, 122, 10, 128, 128, 160);
+  const grad = ctx.createRadialGradient(128, 116, 8, 128, 128, 170);
   if (dark) {
-    grad.addColorStop(0, "#1c1c2e");
-    grad.addColorStop(0.55, "#12131c");
-    grad.addColorStop(1, "#0d0e13");
+    grad.addColorStop(0, "#2c2e55");
+    grad.addColorStop(0.36, "#1d1f31");
+    grad.addColorStop(0.72, "#161821");
+    grad.addColorStop(1, "#14161b");
   } else {
     grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(0.6, "#f4f5f9");
-    grad.addColorStop(1, "#e7eaf2");
+    grad.addColorStop(0.55, "#f1f2f6");
+    grad.addColorStop(1, "#e4e7ee");
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
@@ -157,12 +158,17 @@ export function createViewport(
   camera.position.set(220, 165, 270);
   camera.lookAt(0, 45, 0);
 
-  // Studio 3-point lighting rig (sculpted key angle to highlight flutes & layer ridges)
-  const hemiLight = new THREE.HemisphereLight(0xf8fafc, isDark ? 0x161824 : 0xdbe0ec, 0.36);
+  // High-contrast studio lighting: a low ambient env plus one strong key light
+  // from the upper-left-front, so reliefs cast readable form shadows.
+  const hemiLight = new THREE.HemisphereLight(
+    0xfaf7f2,
+    isDark ? 0x1c1e2c : 0xdbe0ec,
+    isDark ? 0.06 : 0.34
+  );
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xfff6eb, 1.32);
-  keyLight.position.set(-130, 210, 165);
+  const keyLight = new THREE.DirectionalLight(0xfff6ea, isDark ? 1.6 : 1.35);
+  keyLight.position.set(-140, 215, 170);
   if (shadowsEnabled) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -176,12 +182,12 @@ export function createViewport(
   }
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0xc7d2fe, 0.44);
+  const fillLight = new THREE.DirectionalLight(0xbfc8ff, isDark ? 0 : 0.16);
   fillLight.position.set(170, 95, 110);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0xa5b4fc, 0.62);
-  rimLight.position.set(40, 120, -210);
+  const rimLight = new THREE.DirectionalLight(0x9a90ff, isDark ? 0.3 : 0.12);
+  rimLight.position.set(55, 130, -205);
   scene.add(rimLight);
 
   const hasGpu = canCreateWebGLContext();
@@ -273,7 +279,7 @@ export function createViewport(
       });
       renderer.localClippingEnabled = true;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.96;
+      renderer.toneMappingExposure = 1.0;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = shadowsEnabled;
       if (shadowsEnabled) {
@@ -293,6 +299,12 @@ export function createViewport(
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
+      // Dim the room's point light (as the reference studio does) so the key light
+      // sculpts the form instead of a flat white ambient filling every shadow.
+      const roomPoint = roomEnv.children.find(
+        (child): child is THREE.PointLight => (child as THREE.PointLight).isPointLight === true
+      );
+      if (roomPoint) roomPoint.intensity = 5;
       envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envRenderTarget.texture;
       roomEnv.dispose();
@@ -302,7 +314,7 @@ export function createViewport(
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
       controls.autoRotate = autoRotateEnabled;
-      controls.autoRotateSpeed = 1.1;
+      controls.autoRotateSpeed = 1.45;
       controls.minDistance = 20;
       controls.maxDistance = 1600;
       controls.maxPolarAngle = Math.PI * 0.88;
@@ -436,6 +448,10 @@ export function createViewport(
     }
     shadowMat.opacity = dark ? 0.24 : 0.1;
     hemiLight.groundColor.setHex(dark ? 0x161824 : 0xdbe0ec);
+    hemiLight.intensity = dark ? 0.06 : 0.34;
+    keyLight.intensity = dark ? 1.6 : 1.35;
+    fillLight.intensity = dark ? 0 : 0.16;
+    rimLight.intensity = dark ? 0.3 : 0.12;
 
     const newContactTex = webglAvailable ? buildContactShadowTexture(dark) : null;
     if (newContactTex) {

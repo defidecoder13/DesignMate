@@ -42,6 +42,17 @@ export function createRail(
         <span class="dm-multipart-count" data-parts-count>1</span>
       </div>
 
+      <label class="dm-rail-search">
+        <span class="sr-only">Search parts</span>
+        <input
+          type="search"
+          data-part-search
+          placeholder="Filter parts…"
+          autocomplete="off"
+          aria-label="Filter assembly parts"
+        />
+      </label>
+
       <div class="dm-part-pills" data-part-pills></div>
 
       <div class="dm-part-add-row">
@@ -61,6 +72,8 @@ export function createRail(
   );
   const pillsEl = container.querySelector<HTMLElement>("[data-part-pills]")!;
   const countEl = container.querySelector<HTMLElement>("[data-parts-count]")!;
+  const searchInput = container.querySelector<HTMLInputElement>("[data-part-search]");
+  let partQuery = "";
   const addRoleSelect = container.querySelector<HTMLSelectElement>("[data-add-part-role]")!;
   const addPartBtn = container.querySelector<HTMLButtonElement>('[data-action="add-part"]')!;
   const dupBtn = container.querySelector<HTMLButtonElement>('[data-action="duplicate-part"]')!;
@@ -82,13 +95,29 @@ export function createRail(
     countEl.textContent = String(parts.length);
 
     pillsEl.innerHTML = "";
-    for (const part of parts) {
+    const q = partQuery.trim().toLowerCase();
+    const visibleParts = q
+      ? parts.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.role.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q)
+        )
+      : parts;
+    if (visibleParts.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "dm-part-empty";
+      empty.textContent = "No parts match";
+      pillsEl.appendChild(empty);
+    }
+    for (const part of visibleParts) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "dm-part-pill";
       const isSelected = part.id === store.project.activePartId;
       btn.classList.toggle("is-active", isSelected);
       btn.setAttribute("aria-pressed", String(isSelected));
+      btn.title = `${part.name} · ${part.role}`;
       btn.dataset.partId = part.id;
       btn.innerHTML = `
         <span class="dm-part-pill-name">${escapeHtml(part.name)}</span>
@@ -141,10 +170,16 @@ export function createRail(
     store.removePart(store.project.activePartId);
   };
 
+  const onSearchInput = () => {
+    partQuery = searchInput?.value ?? "";
+    refresh();
+  };
+
   for (const btn of navBtns) {
     btn.addEventListener("click", onNavClick);
   }
   pillsEl.addEventListener("click", onPillsClick);
+  searchInput?.addEventListener("input", onSearchInput);
   addPartBtn.addEventListener("click", onAddPart);
   dupBtn.addEventListener("click", onDuplicatePart);
   removeBtn.addEventListener("click", onRemovePart);
@@ -170,6 +205,7 @@ export function createRail(
         btn.removeEventListener("click", onNavClick);
       }
       pillsEl.removeEventListener("click", onPillsClick);
+      searchInput?.removeEventListener("input", onSearchInput);
       addPartBtn.removeEventListener("click", onAddPart);
       dupBtn.removeEventListener("click", onDuplicatePart);
       removeBtn.removeEventListener("click", onRemovePart);

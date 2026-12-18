@@ -1,5 +1,10 @@
 import { fmtNum, t as i18n } from "../../i18n/index";
-import { resolvePrinterConfig } from "../../slicer/printers";
+import {
+  runPrintChecks,
+  summarizePrintChecks,
+  type PrintCheckItem,
+} from "../../slicer/checks";
+import { resolveFilamentConfig, resolvePrinterConfig } from "../../slicer/printers";
 import {
   handleWorkerMessage,
   type ExportArtifactFormat,
@@ -50,7 +55,16 @@ export function openExportModal(
   let detailDeviationMm = 0;
   let closed = false;
   let previewSeq = 0;
+  let sliceSeq = 0;
   let previewDebounce: number | null = null;
+  let meshInfo: {
+    width: number;
+    depth: number;
+    height: number;
+  } | null = null;
+  let meshManifold: boolean | undefined;
+  let meshWarnings: string[] = [];
+  let freshSlice: import("../../engine/types").SliceResult | null = null;
 
   modalRoot.innerHTML = `
     <div class="dm-modal-backdrop" data-modal-backdrop>
@@ -94,6 +108,17 @@ export function openExportModal(
             </div>
           </section>
 
+          <section class="dm-card dm-check-card">
+            <div class="dm-card-head">
+              <h3>Print Check</h3>
+              <span class="dm-badge" data-print-check-summary>Checking…</span>
+            </div>
+            <p class="dm-muted">Run before you print. Each line tells you what to change on the Shape, Relief or Slicer tab.</p>
+            <div class="dm-print-checks" data-print-checks>
+              <p class="dm-muted">Checking the piece…</p>
+            </div>
+          </section>
+
           <section class="dm-card">
             <div class="dm-card-head">
               <h3>Download Artifacts</h3>
@@ -113,12 +138,12 @@ export function openExportModal(
 
               <button type="button" class="dm-btn dm-btn-secondary" data-export-format="gcode">
                 <strong>${escapeHtml(i18n("Download G-code"))}</strong>
-                <span>Printable toolpath (.gcode)</span>
+                <span>Printable toolpath (.gcode) · active part</span>
               </button>
 
               <button type="button" class="dm-btn dm-btn-secondary" data-export-format="gcode.3mf">
                 <strong>Bambu .gcode.3mf</strong>
-                <span>Sliced plate + MD5 + config</span>
+                <span>Sliced plate + MD5 + config · active part</span>
               </button>
 
               <button type="button" class="dm-btn dm-btn-secondary" data-export-format="all-3mf">
@@ -131,6 +156,11 @@ export function openExportModal(
                 <span>2× viewport snapshot (.png)</span>
               </button>
             </div>
+            ${
+              partsCount > 1
+                ? `<p class="dm-notice">G-code and .gcode.3mf export the active part (${escapeHtml(part.name)}), with the current Slicer settings and the latest geometry. Use Export All Parts (.3mf) or open another part to export its G-code.</p>`
+                : ""
+            }
           </section>
         </div>
       </div>
@@ -142,6 +172,71 @@ export function openExportModal(
   const triEl = modalRoot.querySelector<HTMLElement>("[data-export-triangles]")!;
   const sizeEl = modalRoot.querySelector<HTMLElement>("[data-export-size]")!;
   const statusEl = modalRoot.querySelector<HTMLElement>("[data-export-status]")!;
+  const checksEl = modalRoot.querySelector<HTMLElement>("[data-print-checks]")!;
+  const checkSummaryEl = modalRoot.querySelector<HTMLElement>("[data-print-check-summary]")!;
+
+  const renderPrintChecks = () => {
+    if (closed) return;
+    const printer = resolvePrinterConfig(
+      store.project.slicer.printerId,
+      store.prefs.customPrinters
+    );
+    const filament = resolveFilamentConfig(
+      store.project.slicer.filamentId,
+      store.prefs.customFilaments
+    );
+    const items = runPrintChecks({
+      part,
+      parts: store.project.parts,
+      config: store.project.slicer,
+      printer,
+      filament,
+      customPrinters: store.prefs.customPrinters,
+      customFilaments: store.prefs.customFilaments,
+      mesh: meshInfo ?? undefined,
+      isClosedManifold: meshManifold,
+      warnings: meshWarnings,
+      slice: freshSlice,
+    });
+    const summary = summarizePrintChecks(items);
+    checkSummaryEl.textContent = summary.label;
+    checkSummaryEl.dataset.level =
+      summary.fails > 0 ? "fail" : summary.warns > 0 ? "warn" : "ok";
+    checksEl.innerHTML = items
+      .map((item: PrintCheckItem) => {
+        const mark = item.level === "ok" ? "✓" : item.level === "warn" ? "!" : "✕";
+        return `
+        <div class="dm-check-item is-${item.level}" data-check-id="${escapeHtml(item.id)}" data-check-level="${item.level}">
+          <span class="dm-check-mark" aria-hidden="true">${mark}</span>
+          <div class="dm-check-copy">
+            <strong>${escapeHtml(item.title)}</strong>
+            <p>${escapeHtml(item.detail)}</p>
+            ${item.fix ? `<p class="dm-check-fix"><span>Fix:</span> ${escapeHtml(item.fix)}</p>` : ""}
+          </div>
+        </div>
+      `;
+      })
+      .join("");
+  };
+
+  const refreshFreshSlice = async () => {
+    const seq = ++sliceSeq;
+    try {
+      const res = await dispatchWorker({
+        type: "slice-part",
+        part,
+        config: store.project.slicer,
+        customFilaments: store.prefs.customFilaments,
+        detailDeviationMm,
+      });
+      if (!closed && seq === sliceSeq && res.ok && res.type === "slice-part") {
+        freshSlice = res.result;
+        renderPrintChecks();
+      }
+    } catch {
+      // Checks still run without slice data.
+    }
+  };
 
   const updateMeshPreview = async () => {
     const seq = ++previewSeq;
@@ -159,9 +254,20 @@ export function openExportModal(
       triEl.textContent = tris.toLocaleString("en-US");
       sizeEl.dataset.sizeMb = mb.toFixed(4);
       sizeEl.textContent = `${fmtNum(mb, 2)} MB`;
+      const box = res.boundingBox;
+      meshInfo = {
+        width: Math.max(box.width, 0),
+        depth: Math.max(box.depth, 0),
+        height: Math.max(box.height, 0),
+      };
+      meshManifold = res.isClosedManifold;
+      meshWarnings = Array.isArray(res.warnings) ? res.warnings : [];
+      renderPrintChecks();
     } else if (!res.ok) {
       triEl.textContent = "Error";
       sizeEl.textContent = "—";
+      meshInfo = null;
+      renderPrintChecks();
     }
   };
 
@@ -205,32 +311,31 @@ export function openExportModal(
             ? store.project.parts.map((p) => ({ name: p.name, part: p }))
             : undefined,
         detailDeviationMm,
-        arrangeBuildPlate: mode === "all-3mf",
+        arrangeBuildPlate: format === "3mf",
         config: store.project.slicer,
         printer,
         customPrinters: store.prefs.customPrinters,
         customFilaments: store.prefs.customFilaments,
         slice:
-          (format === "gcode" || format === "gcode.3mf") &&
-          store.lastSlice
-            ? store.lastSlice
+          format === "gcode" || format === "gcode.3mf"
+            ? freshSlice ?? undefined
             : undefined,
       });
 
-      if (closed) return;
       if (!res.ok || res.type !== "export-artifact") {
         const errMsg = !res.ok ? res.error : "Export failed";
-        statusEl.textContent = errMsg;
+        if (!closed) statusEl.textContent = errMsg;
         options.onNotify?.(errMsg, "error");
         return;
       }
 
+      // Finish the download even if the modal was closed while the file was building.
       if (res.format === "gcode" && typeof res.text === "string") {
         triggerBlobDownload(
           new Blob([res.text], { type: "text/plain;charset=utf-8" }),
           `${slug}.gcode`
         );
-        statusEl.textContent = "Downloaded .gcode";
+        if (!closed) statusEl.textContent = "Downloaded .gcode";
         options.onNotify?.("Downloaded .gcode");
       } else if (res.bytes) {
         const ext =
@@ -244,12 +349,12 @@ export function openExportModal(
         const copy = new Uint8Array(res.bytes.byteLength);
         copy.set(res.bytes);
         triggerBlobDownload(new Blob([copy], { type: mime }), `${slug}.${ext}`);
-        statusEl.textContent = `Downloaded .${ext}`;
+        if (!closed) statusEl.textContent = `Downloaded .${ext}`;
         options.onNotify?.(`Downloaded .${ext}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      statusEl.textContent = msg;
+      if (!closed) statusEl.textContent = msg;
       options.onNotify?.(`Export failed: ${msg}`, "error");
     } finally {
       if (!closed) {
@@ -268,9 +373,11 @@ export function openExportModal(
       detailDeviationMm === 0
         ? "0.00 mm (Full mesh)"
         : `${detailDeviationMm.toFixed(2)} mm`;
+    freshSlice = null;
 
     if (typeof window === "undefined") {
       void updateMeshPreview();
+      void refreshFreshSlice();
       return;
     }
     if (previewDebounce !== null) {
@@ -279,6 +386,7 @@ export function openExportModal(
     previewDebounce = window.setTimeout(() => {
       previewDebounce = null;
       void updateMeshPreview();
+      void refreshFreshSlice();
     }, 60);
   };
 
@@ -325,6 +433,10 @@ export function openExportModal(
   window.addEventListener("keydown", onKeyDown);
 
   void updateMeshPreview();
+
+  // Ask the worker for a fresh slice after the mesh preview, so the first paint
+  // is quick and the checks still use the current slicer settings.
+  void refreshFreshSlice();
 
   return close;
 }

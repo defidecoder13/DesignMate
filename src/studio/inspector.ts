@@ -1,5 +1,6 @@
 import { orientStlUpright, computeEffectiveWallMm } from "../engine/geometry";
 import {
+  createDefaultPart,
   FAMILY_PROFILES,
   getProfileLabel,
   STARTER_PROFILES,
@@ -16,6 +17,7 @@ import type {
   PieceModel,
   ReliefType,
   SectionType,
+  SlicerConfig,
 } from "../engine/types";
 import { fmtNum, t as i18n } from "../i18n/index";
 import {
@@ -44,6 +46,7 @@ export interface InspectorCallbacks {
   onOpenExport?: () => void;
   onOpenPresets?: () => void;
   onNotify?: (msg: string, kind?: "info" | "error") => void;
+  onFitView?: () => void;
 }
 
 export interface InspectorController {
@@ -132,6 +135,14 @@ function formatDuration(seconds: number): string {
   return `${s}s`;
 }
 
+function syncRangeFill(input: HTMLInputElement): void {
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const val = Number(input.value);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--fill", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
 async function decodeImageToHeightmap(file: File): Promise<HeightmapData> {
   const url = URL.createObjectURL(file);
   try {
@@ -170,6 +181,7 @@ export function createInspector(
   let showAllProfiles = false;
   let collapsed = false;
   let renderedSignature = "";
+  const foldedCards = new Set<string>();
 
   let profileEditor: ProfileEditorController | null = null;
   let floorPlanEditor: FloorPlanEditorController | null = null;
@@ -364,6 +376,11 @@ export function createInspector(
       );
     });
 
+    // Keep tactile slider track fills in sync with live values
+    bodyEl
+      .querySelectorAll<HTMLInputElement>('input[type="range"]')
+      .forEach((input) => syncRangeFill(input));
+
     // Update slicer estimates if present
     const estEl = bodyEl.querySelector<HTMLElement>("[data-slicer-estimates]");
     if (estEl) {
@@ -473,8 +490,23 @@ export function createInspector(
 
       bodyEl.querySelector<HTMLButtonElement>("[data-stl-reset-parametric]")!.addEventListener("click", () => {
         store.updateActivePart((p) => {
-          p.stlImport = undefined;
-          p.role = p.category === "pendente" ? "cupula" : p.category === "mesa" ? "base" : p.category === "modular" ? "modulo" : p.category;
+          const role =
+            p.category === "pendente"
+              ? "cupula"
+              : p.category === "mesa"
+                ? "base"
+                : p.category === "modular"
+                  ? "modulo"
+                  : p.category;
+          const fresh = createDefaultPart({
+            id: p.id,
+            category: p.category,
+            role,
+            material: p.material,
+            finish: p.finish,
+            color: p.color,
+          });
+          Object.assign(p, fresh);
         });
       });
 
@@ -627,6 +659,7 @@ export function createInspector(
       btn.addEventListener("click", () => {
         const fam = btn.dataset.familyId as PieceFamily;
         store.setFamily(fam);
+        callbacks.onFitView?.();
       });
     });
 
@@ -657,6 +690,7 @@ export function createInspector(
             p.sectionParams = { ...preset.recommendedSectionParams };
           }
         });
+        callbacks.onFitView?.();
       });
     });
 
@@ -1445,21 +1479,45 @@ export function createInspector(
 
         <label class="dm-field"><span>${i18n("Layer height")} <strong data-slicer-val="layerH"></strong></span><input type="range" min="0.08" max="0.6" step="0.02" data-slicer="layerH" /></label>
         <label class="dm-field"><span>Wall width <strong data-slicer-val="wallWidthMm"></strong></span><input type="range" min="0.3" max="1.8" step="0.05" data-slicer="wallWidthMm" /></label>
+        ${
+          slicer.varLayer
+            ? `<div class="dm-two-col">
+                <label class="dm-field"><span>Min layer <strong data-slicer-val="layerMin"></strong></span><input type="range" min="0.05" max="0.4" step="0.01" data-slicer="layerMin" /></label>
+                <label class="dm-field"><span>Max layer <strong data-slicer-val="layerMax"></strong></span><input type="range" min="0.1" max="0.6" step="0.01" data-slicer="layerMax" /></label>
+              </div>`
+            : ""
+        }
         <div class="dm-check-row">
           <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="varLayer" ${slicer.varLayer ? "checked" : ""} /><span>Adaptive layer height</span></label>
+          <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="boldLayers" ${slicer.boldLayers ? "checked" : ""} /><span>Bold layers</span></label>
         </div>
       </section>
 
       <section class="dm-card">
         <div class="dm-card-head"><h3>Speed &amp; Cooling</h3></div>
         <label class="dm-field"><span>Print speed <strong data-slicer-val="printSpeedMmS"></strong></span><input type="range" min="20" max="350" step="5" data-slicer="printSpeedMmS" /></label>
+        <label class="dm-field"><span>Travel speed <strong data-slicer-val="travelSpeedMmS"></strong></span><input type="range" min="20" max="500" step="10" data-slicer="travelSpeedMmS" /></label>
+        <label class="dm-field"><span>First layer speed <strong data-slicer-val="firstLayerSpeedMmS"></strong></span><input type="range" min="5" max="120" step="5" data-slicer="firstLayerSpeedMmS" /></label>
         <label class="dm-field"><span>Max volumetric flow <strong data-slicer-val="maxVolumetricFlow"></strong></span><input type="range" min="4" max="50" step="0.5" data-slicer="maxVolumetricFlow" /></label>
         <label class="dm-field"><span>Min layer time <strong data-slicer-val="minLayerTime"></strong></span><input type="range" min="1" max="20" step="1" data-slicer="minLayerTime" /></label>
         <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="overhangSlowdown" ${slicer.overhangSlowdown ? "checked" : ""} /><span>Overhang slowdown</span></label>
+        <label class="dm-field"><span>Overhang threshold <strong data-slicer-val="overhangThresholdDeg"></strong></span><input type="range" min="25" max="80" step="5" data-slicer="overhangThresholdDeg" /></label>
         <div class="dm-two-col dm-mt-2">
           <label class="dm-field"><span>Nozzle °C <strong data-slicer-val="nozzleTempC"></strong></span><input type="range" min="175" max="290" step="5" data-slicer="nozzleTempC" /></label>
           <label class="dm-field"><span>Bed °C <strong data-slicer-val="bedTempC"></strong></span><input type="range" min="0" max="115" step="5" data-slicer="bedTempC" /></label>
         </div>
+        <label class="dm-field"><span>Part fan <strong data-slicer-val="fanPercent"></strong></span><input type="range" min="0" max="100" step="5" data-slicer="fanPercent" /></label>
+      </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>Retraction, Pause &amp; Extrusion</h3></div>
+        <div class="dm-two-col">
+          <label class="dm-field"><span>Retraction <strong data-slicer-val="retractMm"></strong></span><input type="range" min="0" max="8" step="0.1" data-slicer="retractMm" /></label>
+          <label class="dm-field"><span>Z-hop <strong data-slicer-val="zHopMm"></strong></span><input type="range" min="0" max="5" step="0.05" data-slicer="zHopMm" /></label>
+        </div>
+        <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="relativeE" ${slicer.relativeE ? "checked" : ""} /><span>Relative extrusion (M83)</span></label>
+        <label class="dm-field dm-mt-2"><span>Filament swap pause Z <strong data-slicer-val="pauseAtZ"></strong></span><input type="range" min="0" max="320" step="0.5" data-slicer="pauseAtZ" /></label>
+        <p class="dm-muted">A value above 0 inserts an M600 filament change at that Z height. Leave at 0 to turn it off.</p>
       </section>
 
       <section class="dm-card">
@@ -1478,11 +1536,15 @@ export function createInspector(
       const curSlicer = store.project.slicer;
       const pr = resolvePrinterConfig(printerSel.value, store.prefs.customPrinters);
       const fl = resolveFilamentConfig(curSlicer.filamentId, store.prefs.customFilaments);
+      const speedCap = pr.maxSpeedMmS;
       store.updateSlicer({
         printerId: pr.id,
         nozzleMm: pr.defaultNozzleMm,
         wallWidthMm: Number((pr.defaultNozzleMm * 1.125).toFixed(3)),
         fitClearanceMm: pr.fitClearanceMm,
+        printSpeedMmS: Math.min(curSlicer.printSpeedMmS, speedCap),
+        travelSpeedMmS: Math.min(curSlicer.travelSpeedMmS ?? 300, speedCap),
+        firstLayerSpeedMmS: Math.min(curSlicer.firstLayerSpeedMmS ?? 30, speedCap),
         maxVolumetricFlow: getVolumetricCap(pr.id, pr.defaultNozzleMm, fl.material, store.prefs.customPrinters),
       });
     });
@@ -1527,8 +1589,12 @@ export function createInspector(
 
     bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
       chk.addEventListener("change", () => {
-        const key = chk.dataset.slicerBool as "varLayer" | "overhangSlowdown";
-        store.updateSlicer({ [key]: chk.checked });
+        const key = chk.dataset.slicerBool as
+          | "varLayer"
+          | "overhangSlowdown"
+          | "boldLayers"
+          | "relativeE";
+        store.updateSlicer({ [key]: chk.checked } as Partial<SlicerConfig>);
       });
     });
 
@@ -1543,7 +1609,11 @@ export function createInspector(
         corrugadaChk.checked = curSlicer.wallMode === "corrugada";
       }
       bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
-        const key = chk.dataset.slicerBool as "varLayer" | "overhangSlowdown";
+        const key = chk.dataset.slicerBool as
+          | "varLayer"
+          | "overhangSlowdown"
+          | "boldLayers"
+          | "relativeE";
         chk.checked = Boolean(curSlicer[key]);
       });
       bodyEl.querySelectorAll<HTMLButtonElement>("[data-vase-mode]").forEach((btn) => {
@@ -1559,11 +1629,45 @@ export function createInspector(
     bindSlicerRange("fillDensity", () => store.project.slicer.fillDensity, (v) => `${Math.round(v)}%`, () => {});
     bindSlicerRange("layerH", () => store.project.slicer.layerH, (v) => `${v.toFixed(2)} mm`, () => {});
     bindSlicerRange("wallWidthMm", () => store.project.slicer.wallWidthMm, (v) => `${v.toFixed(2)} mm`, () => {});
+    bindSlicerRange("layerMin", () => store.project.slicer.layerMin, (v) => `${v.toFixed(2)} mm`, () => {});
+    bindSlicerRange("layerMax", () => store.project.slicer.layerMax, (v) => `${v.toFixed(2)} mm`, () => {});
     bindSlicerRange("printSpeedMmS", () => store.project.slicer.printSpeedMmS, (v) => `${Math.round(v)} mm/s`, () => {});
+    bindSlicerRange("travelSpeedMmS", () => store.project.slicer.travelSpeedMmS, (v) => `${Math.round(v)} mm/s`, () => {});
+    bindSlicerRange("firstLayerSpeedMmS", () => store.project.slicer.firstLayerSpeedMmS, (v) => `${Math.round(v)} mm/s`, () => {});
     bindSlicerRange("maxVolumetricFlow", () => store.project.slicer.maxVolumetricFlow, (v) => `${v.toFixed(1)} mm³/s`, () => {});
     bindSlicerRange("minLayerTime", () => store.project.slicer.minLayerTime, (v) => `${Math.round(v)} s`, () => {});
+    bindSlicerRange("overhangThresholdDeg", () => store.project.slicer.overhangThresholdDeg, (v) => `${Math.round(v)}°`, () => {});
     bindSlicerRange("nozzleTempC", () => store.project.slicer.nozzleTempC, (v) => `${Math.round(v)}°C`, () => {});
     bindSlicerRange("bedTempC", () => store.project.slicer.bedTempC, (v) => `${Math.round(v)}°C`, () => {});
+    bindSlicerRange("fanPercent", () => store.project.slicer.fanPercent, (v) => `${Math.round(v)}%`, () => {});
+    bindSlicerRange("retractMm", () => store.project.slicer.retractMm, (v) => `${v.toFixed(1)} mm`, () => {});
+    bindSlicerRange("zHopMm", () => store.project.slicer.zHopMm, (v) => `${v.toFixed(2)} mm`, () => {});
+
+    const pauseInput = bodyEl.querySelector<HTMLInputElement>('[data-slicer="pauseAtZ"]');
+    const pauseValEl = bodyEl.querySelector<HTMLElement>('[data-slicer-val="pauseAtZ"]');
+    if (pauseInput) {
+      const syncPause = () => {
+        const cur = store.project.slicer.pauseAtZ ?? 0;
+        if (document.activeElement !== pauseInput) {
+          pauseInput.value = String(cur);
+        }
+        if (pauseValEl) {
+          pauseValEl.textContent = cur > 0 ? `${cur.toFixed(1)} mm` : "Off";
+        }
+      };
+      liveSyncFns.push(syncPause);
+      syncPause();
+      pauseInput.addEventListener("input", () => {
+        const v = Math.max(0, Number(pauseInput.value) || 0);
+        if (pauseValEl) {
+          pauseValEl.textContent = v > 0 ? `${v.toFixed(1)} mm` : "Off";
+        }
+        store.updateSlicer(
+          { pauseAtZ: v > 0 ? v : null },
+          { coalesceKey: "slicer-pauseAtZ" }
+        );
+      });
+    }
 
     bodyEl.querySelector<HTMLButtonElement>('[data-action="open-presets"]')?.addEventListener("click", () => {
       callbacks.onOpenPresets?.();
@@ -1576,6 +1680,49 @@ export function createInspector(
     });
 
     syncLiveValuesWithoutRebuild();
+  };
+
+  const cardKey = (card: HTMLElement): string => {
+    const title = card.querySelector<HTMLElement>(".dm-card-head h3");
+    return (title?.textContent ?? "").trim().toLowerCase();
+  };
+
+  const applyCardFolding = () => {
+    bodyEl.querySelectorAll<HTMLElement>(".dm-card").forEach((card) => {
+      const key = cardKey(card);
+      const head = card.querySelector<HTMLElement>(".dm-card-head");
+      if (!key || !head) return;
+      card.classList.add("is-collapsible");
+      const folded = foldedCards.has(key);
+      card.classList.toggle("is-folded", folded);
+      let foldBtn = head.querySelector<HTMLButtonElement>("[data-card-fold]");
+      if (!foldBtn) {
+        foldBtn = document.createElement("button");
+        foldBtn.type = "button";
+        foldBtn.className = "dm-card-fold-btn";
+        foldBtn.dataset.cardFold = "true";
+        foldBtn.setAttribute("aria-label", `Toggle ${key} section`);
+        foldBtn.textContent = "▾";
+        head.appendChild(foldBtn);
+      }
+      foldBtn.setAttribute("aria-expanded", String(!folded));
+      foldBtn.title = folded ? "Expand section" : "Collapse section";
+    });
+  };
+
+  const onCardFoldClick = (e: Event) => {
+    const target = e.target as Element | null;
+    if (!target) return;
+    const foldBtn = target.closest<HTMLButtonElement>("[data-card-fold]");
+    const title = foldBtn ? null : target.closest(".dm-card-head h3");
+    if (!foldBtn && !title) return;
+    const card = (foldBtn ?? title)?.closest<HTMLElement>(".dm-card");
+    if (!card) return;
+    const key = cardKey(card);
+    if (!key) return;
+    if (foldedCards.has(key)) foldedCards.delete(key);
+    else foldedCards.add(key);
+    applyCardFolding();
   };
 
   const refresh = () => {
@@ -1617,6 +1764,7 @@ export function createInspector(
         renderSlicerTab(part);
         break;
     }
+    applyCardFolding();
     syncLiveValuesWithoutRebuild();
   };
 
@@ -1635,6 +1783,7 @@ export function createInspector(
     btn.addEventListener("click", onTabClick);
   }
   collapseBtn.addEventListener("click", onToggleCollapse);
+  bodyEl.addEventListener("click", onCardFoldClick);
 
   const unsub = store.subscribe((ev) => {
     if (
@@ -1659,6 +1808,7 @@ export function createInspector(
         btn.removeEventListener("click", onTabClick);
       }
       collapseBtn.removeEventListener("click", onToggleCollapse);
+      bodyEl.removeEventListener("click", onCardFoldClick);
     },
   };
 }

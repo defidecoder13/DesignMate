@@ -89,7 +89,7 @@ export function initCategoryShowcase(doc: Document): LandingController {
   }
 
   const viewport: ViewportController = createViewport(container, {
-    dark: true,
+    dark: false,
     grid: false,
     autoRotate: true,
     fov: 26,
@@ -124,6 +124,7 @@ export function initCategoryShowcase(doc: Document): LandingController {
     if (viewport.webglAvailable) {
       mountAssemblyIntoGroup(viewport.partGroup, assembly, {
         previewOnly: true,
+        dense: true,
         bulb: family === "mesa" || family === "pendente" || family === "arandela",
       });
       viewport.fitView();

@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DesignMate — Design it. Print it. Make it yours.</title>
+    <meta name="theme-color" content="#14161b" />
     <meta
       name="description"
       content="Parametric 3D-printable lighting and home-object CAD studio with direct client-side STL, 3MF, and G-code generation. 100% free and local."
@@ -13,24 +14,17 @@
     <link rel="stylesheet" href="/src/styles/landing.css" />
   </head>
   <body data-landing-root>
-    <header class="site-header">
-      <div class="container header-inner">
+    <header class="site-header" data-site-header>
+      <div class="header-inner">
         <a href="/" class="brand-link" aria-label="DesignMate home">
-          <svg class="brand-mark" viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true">
-            <rect width="64" height="64" rx="16" fill="#161821" stroke="rgba(255,255,255,0.12)" />
+          <svg class="brand-mark" viewBox="0 0 32 32" width="26" height="26" fill="none" aria-hidden="true">
+            <circle cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="2" />
             <path
-              d="M32 10L49 20V44L32 54L15 44V20L32 10Z"
-              stroke="#8b7dff"
-              stroke-width="2.5"
-              stroke-linejoin="round"
-            />
-            <path
-              d="M21 23C24 19 40 19 43 23C46 27 20 30 22 35C24 40 43 38 43 43C43 47 25 48 21 43"
-              stroke="#e0dbff"
-              stroke-width="3"
+              d="M16 7.5c5 0 8.5 3.5 8.5 8.5s-3.5 8.5-8.5 8.5-7-3-7-7 2.5-5.5 5.5-5.5 4.5 2 4.5 4.5-1.5 3-3 3"
+              stroke="currentColor"
+              stroke-width="2"
               stroke-linecap="round"
             />
-            <circle cx="32" cy="32" r="3" fill="#a78bfa" />
           </svg>
           <span class="brand-name">DesignMate</span>
         </a>
@@ -38,7 +32,8 @@
         <nav class="header-nav" aria-label="Primary navigation">
           <a href="#categories">How it works</a>
           <a href="#gcode">G-code</a>
-          <a href="#free-local">Features</a>
+          <a href="#micro-studio">Engine</a>
+          <a href="#free-local">Local</a>
           <a href="#faq">FAQ</a>
         </nav>
 
@@ -51,17 +46,21 @@
     <main>
       <!-- 1. Hero Section -->
       <section class="hero-section">
-        <div class="hero-glow" aria-hidden="true"></div>
         <div class="container hero-grid">
           <div class="hero-copy">
             <p class="eyebrow">Your piece in minutes, ready to print</p>
-            <h1>Design it. Print it. Make it yours.</h1>
+            <h1>
+              <span class="display-line">Design it.</span>
+              <span class="display-line">Print it.</span>
+              <span class="display-line">Make it yours.</span>
+            </h1>
             <p class="hero-subcopy">
               Start from 77 curated forms—no blank canvas or CAD hurdles. Shape the silhouette,
               tune the relief, and export printer-ready STL, 3MF, or G-code.
             </p>
             <div class="hero-cta-row">
               <a href="studio.html" class="btn btn-primary btn-lg">Open Studio</a>
+              <a href="#micro-studio" class="btn btn-ghost btn-lg">Try it live ↓</a>
               <span class="pill-note">100% free · No sign-in · Runs locally</span>
             </div>
           </div>
@@ -72,7 +71,15 @@
             data-hero-mode="lamp"
             data-hero-render="mesh"
           >
+            <div class="viewport-box hero-viewport-box" id="hero-viewport" data-hero-viewport>
+              <div class="viewport-fallback" data-hero-fallback>
+                <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
+                <span class="fallback-caption">Interactive 3D Preview</span>
+              </div>
+            </div>
+
             <div class="stage-toolbar">
+              <span class="stage-badge" data-hero-badge>Table Lamp · 3D Mesh</span>
               <div class="switcher-group" role="tablist" aria-label="Hero piece switcher">
                 <button
                   type="button"
@@ -107,18 +114,10 @@
                   G-code
                 </button>
               </div>
-              <span class="stage-badge" data-hero-badge>Table Lamp · 3D Mesh</span>
-            </div>
-
-            <div class="viewport-box hero-viewport-box" id="hero-viewport" data-hero-viewport>
-              <div class="viewport-fallback" data-hero-fallback>
-                <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
-                <span class="fallback-caption">Interactive 3D Preview</span>
-              </div>
             </div>
 
             <div class="stage-footer-bar">
-              <span>Drag to orbit · Scroll to zoom</span>
+              <span class="drag-hint">Drag to turn</span>
               <span class="mono-meta" data-hero-meta>H 180 mm · Ø 140 mm</span>
             </div>
           </div>
@@ -127,16 +126,31 @@
         <div class="container stats-strip">
           <article class="stat-item">
             <span class="stat-num">01</span>
+            <svg class="stat-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="3" stroke="currentColor" stroke-width="1.6" />
+              <circle cx="6" cy="6" r="1.6" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="26" cy="6" r="1.6" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="6" cy="26" r="1.6" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="26" cy="26" r="1.6" stroke="currentColor" stroke-width="1.4" />
+              <path d="M16 13V4M16 19v9M13 16H4M19 16h9" stroke="currentColor" stroke-width="1.4" />
+            </svg>
             <strong class="stat-value">140,000+</strong>
             <span class="stat-label">shape and relief combinations</span>
           </article>
           <article class="stat-item">
             <span class="stat-num">02</span>
+            <svg class="stat-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M6 26c0-6 2-14 6-14s3 8 3 14M20 26V12l5-4v18M20 26h5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              <circle cx="12" cy="7" r="2" stroke="currentColor" stroke-width="1.4" />
+            </svg>
             <strong class="stat-value">77</strong>
             <span class="stat-label">starter silhouettes across 6 families</span>
           </article>
           <article class="stat-item">
             <span class="stat-num">03</span>
+            <svg class="stat-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M5 8h22M7 13h18M9 18h14M11 23h10M14 28h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
             <strong class="stat-value">Direct G-code</strong>
             <span class="stat-label">spiral vase &amp; solid infill in browser</span>
           </article>
@@ -156,13 +170,9 @@
           </div>
 
           <div class="compare-frame">
-            <div
-              class="compare-stage"
-              data-compare-stage
-              style="--split: 50%;"
-            >
+            <div class="compare-stage" data-compare-stage style="--split: 50%">
               <div class="compare-pane compare-before">
-                <span class="compare-tag compare-tag-left">CAD Mesh</span>
+                <span class="compare-tag compare-tag-left">Before · CAD mesh</span>
                 <div class="viewport-box compare-viewport" id="compare-mesh-viewport" data-compare-mesh>
                   <div class="viewport-fallback" data-compare-mesh-fallback>
                     <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
@@ -171,7 +181,7 @@
               </div>
 
               <div class="compare-pane compare-after" data-compare-after>
-                <span class="compare-tag compare-tag-right">G-Code Nozzle Path</span>
+                <span class="compare-tag compare-tag-right">After · Nozzle path</span>
                 <div class="viewport-box compare-viewport" id="compare-gcode-viewport" data-compare-gcode>
                   <div class="viewport-fallback" data-compare-gcode-fallback>
                     <svg viewBox="0 0 240 240" class="fallback-svg" aria-hidden="true"></svg>
@@ -210,9 +220,9 @@
       </section>
 
       <!-- 3. Six Piece Families Showcase -->
-      <section class="section categories-section" id="categories">
+      <section class="section categories-section band-light" id="categories">
         <div class="container">
-          <div class="section-header">
+          <div class="section-header section-header-center">
             <p class="eyebrow">Parametric assemblies</p>
             <h2>One studio, six kinds of piece.</h2>
             <p class="section-subcopy">
@@ -276,9 +286,9 @@
       </section>
 
       <!-- 4. Embedded Live Micro-Studio -->
-      <section class="section micro-section" id="micro-studio">
+      <section class="section micro-section band-light" id="micro-studio">
         <div class="container">
-          <div class="section-header">
+          <div class="section-header section-header-center">
             <p class="eyebrow">Live parametric engine</p>
             <h2>Try the engine right here.</h2>
             <p class="section-subcopy">
@@ -562,9 +572,9 @@
       </section>
 
       <!-- 7. 100% Free & Local Architecture Section -->
-      <section class="section free-local-section" id="free-local">
+      <section class="section free-local-section band-light" id="free-local">
         <div class="container">
-          <div class="section-header">
+          <div class="section-header section-header-center">
             <p class="eyebrow">Private by architecture</p>
             <h2>100% free. 100% local.</h2>
             <p class="section-subcopy">
@@ -604,11 +614,11 @@
       </section>
 
       <!-- 8. FAQ Accordion -->
-      <section class="section faq-section" id="faq">
+      <section class="section faq-section band-light" id="faq">
         <div class="container">
-          <div class="section-header">
+          <div class="section-header section-header-center">
             <p class="eyebrow">Questions &amp; answers</p>
-            <h2>Frequently asked questions</h2>
+            <h2>Before you start.</h2>
           </div>
 
           <div class="faq-list">
@@ -740,9 +750,31 @@
 
     <!-- 9. Footer -->
     <footer class="site-footer">
+      <div class="container final-cta">
+        <div>
+          <p class="eyebrow">Draw the first one today</p>
+          <h2>Make your first piece today.</h2>
+        </div>
+        <div class="final-cta-actions">
+          <a href="studio.html" class="btn btn-primary btn-lg">Open Studio</a>
+          <span class="pill-note">Free, local, and yours to keep</span>
+        </div>
+      </div>
+
       <div class="container footer-inner">
         <div class="footer-brand">
-          <span class="brand-name">DesignMate</span>
+          <a href="/" class="brand-link" aria-label="DesignMate home">
+            <svg class="brand-mark" viewBox="0 0 32 32" width="26" height="26" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="2" />
+              <path
+                d="M16 7.5c5 0 8.5 3.5 8.5 8.5s-3.5 8.5-8.5 8.5-7-3-7-7 2.5-5.5 5.5-5.5 4.5 2 4.5 4.5-1.5 3-3 3"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span class="brand-name">DesignMate</span>
+          </a>
           <p class="footer-tagline">
             Parametric 3D-printable design studio &amp; browser slicer. Free and local.
           </p>
@@ -769,6 +801,17 @@
           <span class="mono-meta clear-status" data-clear-local-status aria-live="polite"></span>
         </div>
       </div>
+
+      <svg
+        class="footer-wordmark"
+        viewBox="0 0 1200 150"
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden="true"
+      >
+        <text x="600" y="136" text-anchor="middle" textLength="1160" lengthAdjust="spacingAndGlyphs">
+          DESIGNMATE
+        </text>
+      </svg>
     </footer>
 
     <script type="module" src="/src/landing/main.ts"></script>

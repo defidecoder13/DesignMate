@@ -120,7 +120,7 @@ export function initMicroStudio(doc: Document): LandingController {
 
   let autoRotate = true;
   const viewport: ViewportController = createViewport(container, {
-    dark: true,
+    dark: false,
     grid: true,
     autoRotate,
     fov: 26,
@@ -136,23 +136,23 @@ export function initMicroStudio(doc: Document): LandingController {
     presetId: "peTotem",
     height: 92,
     maxDiameter: 96,
-    finish: "fosco",
-    color: "#2c3040",
+    finish: "acetinado",
+    color: "#e07b3c",
   });
 
   const shadePart = createDefaultPart({
     category: "mesa",
     role: "cupula",
-    presetId: "cupPlisse",
+    presetId: "cupPuf",
     height: 180,
     maxDiameter: 140,
     printTex: "ribbed",
-    fluteCount: 24,
-    fluteDepth: 2.6,
+    fluteCount: 22,
+    fluteDepth: 4.2,
     twist: 0,
     bottomOpen: true,
-    finish: "translucido",
-    color: "#efe5d5",
+    finish: "fosco",
+    color: "#efe8dc",
   });
 
   // Build persistent SVG layers so focused handles never lose DOM identity during keyboard edits
@@ -172,20 +172,20 @@ export function initMicroStudio(doc: Document): LandingController {
     axisLine.setAttribute("y1", String(TOP_Y - 6));
     axisLine.setAttribute("x2", String(AXIS_X));
     axisLine.setAttribute("y2", String(BOT_Y + 6));
-    axisLine.setAttribute("stroke", "rgba(255,255,255,0.16)");
+    axisLine.setAttribute("stroke", "rgba(30,36,48,0.16)");
     axisLine.setAttribute("stroke-dasharray", "3 4");
     profileSvg.appendChild(axisLine);
 
     silhouettePath = doc.createElementNS(SVG_NS, "path");
-    silhouettePath.setAttribute("fill", "rgba(91, 75, 255, 0.2)");
-    silhouettePath.setAttribute("stroke", "#a79cff");
+    silhouettePath.setAttribute("fill", "rgba(79, 70, 229, 0.12)");
+    silhouettePath.setAttribute("stroke", "#4f46e5");
     silhouettePath.setAttribute("stroke-width", "2.2");
     silhouettePath.setAttribute("stroke-linejoin", "round");
     profileSvg.appendChild(silhouettePath);
 
     guidePath = doc.createElementNS(SVG_NS, "path");
     guidePath.setAttribute("fill", "none");
-    guidePath.setAttribute("stroke", "rgba(255,255,255,0.22)");
+    guidePath.setAttribute("stroke", "rgba(30,36,48,0.2)");
     guidePath.setAttribute("stroke-width", "1.2");
     guidePath.setAttribute("stroke-dasharray", "2 3");
     profileSvg.appendChild(guidePath);
@@ -193,7 +193,7 @@ export function initMicroStudio(doc: Document): LandingController {
     for (let i = 0; i < shadePart.rings.length; i++) {
       const circle = doc.createElementNS(SVG_NS, "circle");
       circle.setAttribute("r", "6");
-      circle.setAttribute("fill", "#6c5ce7");
+      circle.setAttribute("fill", "#4f46e5");
       circle.setAttribute("stroke", "#ffffff");
       circle.setAttribute("stroke-width", "2");
       circle.setAttribute("class", "profile-handle");
@@ -331,6 +331,13 @@ export function initMicroStudio(doc: Document): LandingController {
   }
 
   // Shape sliders
+  const syncRangeFill = (input: HTMLInputElement) => {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max) || 100;
+    const val = Number(input.value);
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    input.style.setProperty("--fill", `${Math.max(0, Math.min(100, pct))}%`);
+  };
   const bindSlider = (
     input: HTMLInputElement | null,
     valEl: HTMLElement | null,
@@ -338,10 +345,12 @@ export function initMicroStudio(doc: Document): LandingController {
     apply: (v: number) => void
   ) => {
     if (!input) return;
+    syncRangeFill(input);
     const onInput = () => {
       const v = Number(input.value);
       if (!Number.isFinite(v)) return;
       apply(v);
+      syncRangeFill(input);
       if (valEl) valEl.textContent = format(v);
       sync3dAndLinks();
     };

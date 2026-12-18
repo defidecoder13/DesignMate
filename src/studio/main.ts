@@ -131,6 +131,15 @@ function formatDuration(seconds: number): string {
   return `${s}s`;
 }
 
+function syncRangeFill(input: HTMLInputElement | null): void {
+  if (!input) return;
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const val = Number(input.value);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--fill", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
 class StudioWorkerBridge {
   private worker: Worker | null = null;
   private pending = new Map<
@@ -225,6 +234,7 @@ export function createStudioApp(
   const cutPopoverEl = rootEl.querySelector<HTMLElement>("[data-cut-popover]");
   const slicerOverlayEl = rootEl.querySelector<HTMLElement>("[data-slicer-overlay]");
   const toastEl = rootEl.querySelector<HTMLElement>("[data-studio-toast]");
+  const drawerScrimEl = rootEl.querySelector<HTMLElement>("[data-drawer-scrim]");
 
   const viewPanels: Record<StudioView, HTMLElement | null> = {
     studio: rootEl.querySelector<HTMLElement>("#view-studio"),
@@ -265,6 +275,11 @@ export function createStudioApp(
     }
   };
 
+  let pendingFit = false;
+  const requestFit = () => {
+    pendingFit = true;
+  };
+
   let closeActiveModal: (() => void) | null = null;
   const openDefaultExport = () => {
     if (!modalSlot) return;
@@ -291,6 +306,7 @@ export function createStudioApp(
         return mountLibraryView(el, store, {
           onNotify: notify,
           captureThumbnail: () => viewport.capturePngDataUrl(1),
+          onFitView: requestFit,
         });
       case "notes":
         return mountNotesView(el, store, { onNotify: notify });
@@ -299,12 +315,43 @@ export function createStudioApp(
     }
   };
 
+  // Mobile drawers (rail = sections, inspector = editor) toggled from the header.
+  let railDrawerOpen = false;
+  let inspectorDrawerOpen = false;
+  const syncDrawers = () => {
+    railEl?.classList.toggle("is-open", railDrawerOpen);
+    inspectorEl?.classList.toggle("is-open", inspectorDrawerOpen);
+    if (drawerScrimEl) {
+      drawerScrimEl.hidden = !(railDrawerOpen || inspectorDrawerOpen);
+    }
+  };
+  const closeDrawers = () => {
+    if (!railDrawerOpen && !inspectorDrawerOpen) return;
+    railDrawerOpen = false;
+    inspectorDrawerOpen = false;
+    syncDrawers();
+  };
+  const toggleRailDrawer = () => {
+    railDrawerOpen = !railDrawerOpen;
+    inspectorDrawerOpen = false;
+    syncDrawers();
+  };
+  const toggleInspectorDrawer = () => {
+    if (store.activeView !== "studio") return;
+    inspectorDrawerOpen = !inspectorDrawerOpen;
+    railDrawerOpen = false;
+    syncDrawers();
+  };
+
   const headerCtrl = headerEl
     ? createHeader(headerEl, store, {
         captureThumbnail: () => viewport.capturePngDataUrl(1),
         onOpenExport: () =>
           hooks.onOpenExport ? hooks.onOpenExport() : openDefaultExport(),
         onNotify: notify,
+        onToggleRail: toggleRailDrawer,
+        onToggleInspector: toggleInspectorDrawer,
+        onFitView: requestFit,
       })
     : null;
 
@@ -317,6 +364,7 @@ export function createStudioApp(
         onOpenPresets: () =>
           hooks.onOpenPresets ? hooks.onOpenPresets() : openDefaultPresets(),
         onNotify: notify,
+        onFitView: requestFit,
       })
     : null;
 
@@ -353,6 +401,11 @@ export function createStudioApp(
     }
     if (store.activeView === "studio") {
       viewport.resize();
+    }
+    if (railDrawerOpen || inspectorDrawerOpen) {
+      railDrawerOpen = false;
+      inspectorDrawerOpen = false;
+      syncDrawers();
     }
   };
 
@@ -392,6 +445,7 @@ export function createStudioApp(
       if (rotX) rotX.value = String(store.cutPlane.rotXDeg);
       if (offset) offset.value = String(store.cutPlane.offsetMm);
       if (flipChk) flipChk.checked = Boolean(store.cutPlane.flip);
+      [offset, rotX, rotZ].forEach((input) => syncRangeFill(input));
     }
   };
 
@@ -415,6 +469,7 @@ export function createStudioApp(
       layerSlider.max = String(total);
       layerSlider.value = String(curLayer);
       layerSlider.disabled = total === 0;
+      layerSlider.style.setProperty("--fill", total > 0 ? `${(curLayer / total) * 100}%` : "0%");
     }
     if (layerLabel) {
       layerLabel.textContent = i18n("Layer {k} / {n}", { k: curLayer, n: total });
@@ -596,8 +651,9 @@ export function createStudioApp(
 
     updateBulbLight(viewport.partGroup, store.lightOn);
 
-    if (!hasFittedOnce) {
+    if (!hasFittedOnce || pendingFit) {
       hasFittedOnce = true;
+      pendingFit = false;
       viewport.fitView();
     } else {
       viewport.renderOnce();
@@ -660,6 +716,8 @@ export function createStudioApp(
   };
 
   // Wire toolbar & cut popover & slicer overlay listeners
+  const onDrawerScrimClick = () => closeDrawers();
+
   const onToolbarClick = (e: Event) => {
     const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-vp-action]");
     const action = btn?.dataset.vpAction;
@@ -777,6 +835,10 @@ export function createStudioApp(
 
   // Keyboard shortcuts
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && (railDrawerOpen || inspectorDrawerOpen)) {
+      closeDrawers();
+      return;
+    }
     const activeEl = document.activeElement as HTMLElement | null;
     const targetEl = e.target as HTMLElement | null;
     const isTyping = (el: HTMLElement | null) =>
@@ -830,6 +892,7 @@ export function createStudioApp(
   };
 
   toolbarEl?.addEventListener("click", onToolbarClick);
+  drawerScrimEl?.addEventListener("click", onDrawerScrimClick);
   cutPopoverEl?.addEventListener("input", onCutInput);
   cutPopoverEl?.addEventListener("change", onCutInput);
   slicerOverlayEl?.addEventListener("click", onSlicerOverlayInput);
@@ -871,6 +934,7 @@ export function createStudioApp(
       .then((saved) => {
         if (saved) {
           store.replaceProject(saved.state, { resetHistory: true, dirty: false });
+          requestFit();
         }
       })
       .catch(() => {
@@ -912,6 +976,7 @@ export function createStudioApp(
 
       unsub();
       toolbarEl?.removeEventListener("click", onToolbarClick);
+      drawerScrimEl?.removeEventListener("click", onDrawerScrimClick);
       cutPopoverEl?.removeEventListener("input", onCutInput);
       cutPopoverEl?.removeEventListener("change", onCutInput);
       slicerOverlayEl?.removeEventListener("click", onSlicerOverlayInput);

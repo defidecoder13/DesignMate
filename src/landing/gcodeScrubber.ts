@@ -72,6 +72,7 @@ export function initGcodeScrubber(doc: Document): LandingController {
   scrubber.min = "1";
   scrubber.max = String(totalLayers);
   scrubber.value = String(totalLayers);
+  scrubber.style.setProperty("--fill", "100%");
 
   if (statsReadout) {
     statsReadout.textContent = `Spiral Vase · ${formatDuration(
@@ -88,12 +89,13 @@ export function initGcodeScrubber(doc: Document): LandingController {
     if (toolpathObj || !viewport.webglAvailable) return;
     clearThreeGroup(viewport.partGroup);
     toolpathObj = buildToolpathVisual(slice, {
-      mode: "bead",
+      mode: "line",
       colorBy: "brand",
       maxLayer: pendingLayer,
-      brandColor: "#8b7dff",
+      brandColor: "#dedad2",
       nozzleMm: cfg.nozzleMm,
       prebuildAllLayers: true,
+      xray: true,
     });
     viewport.partGroup.add(toolpathObj);
     if (!didInitialFit) {
@@ -116,6 +118,7 @@ export function initGcodeScrubber(doc: Document): LandingController {
   const renderLayer = (layerCount: number) => {
     const clamped = Math.max(1, Math.min(totalLayers, Math.round(layerCount)));
     pendingLayer = clamped;
+    scrubber.style.setProperty("--fill", `${(clamped / totalLayers) * 100}%`);
     if (layerReadout) {
       layerReadout.textContent = `Layer ${clamped} / ${totalLayers}`;
     }

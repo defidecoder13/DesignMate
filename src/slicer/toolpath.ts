@@ -1178,9 +1178,14 @@ function hashMultiPolygon(mp: MultiPolygon): string {
   return parts.join("|");
 }
 
-function buildSourceGeometry(part: PieceModel): BuiltGeometry {
+function buildSourceGeometry(
+  part: PieceModel,
+  detailDeviationMm = 0
+): BuiltGeometry {
+  const opts =
+    detailDeviationMm > 0 ? { detailDeviationMm } : undefined;
   if (part.stlImport) {
-    return buildPieceGeometry(part);
+    return buildPieceGeometry(part, opts);
   }
   if (part.category === "acessorio") {
     return buildAccessoryGeometry(part);
@@ -1200,7 +1205,7 @@ function buildSourceGeometry(part: PieceModel): BuiltGeometry {
   if (part.role === "bastao") {
     return buildModularConnectors(part).ledRod;
   }
-  return buildPieceGeometry(part);
+  return buildPieceGeometry(part, opts);
 }
 
 function checkStaticSpiralFallback(
@@ -2154,9 +2159,10 @@ function trySliceSpiral(
 export function slicePartToToolpath(
   part: PieceModel,
   cfg: SlicerConfig,
-  customFilaments?: FilamentProfile[]
+  customFilaments?: FilamentProfile[],
+  detailDeviationMm = 0
 ): SliceResult {
-  const built = buildSourceGeometry(part);
+  const built = buildSourceGeometry(part, detailDeviationMm);
   const slicer = new MeshSliceIndex(built.geometry);
   built.geometry.dispose();
 

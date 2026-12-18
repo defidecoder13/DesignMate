@@ -60,13 +60,14 @@ export function initCompareSlider(doc: Document): LandingController {
     npFreq: 16,
     npDepth: 1.8,
     npVCell: 4.5,
-    finish: "ceramica",
-    color: "#dcd7f7",
+    finish: "fosco",
+    color: "#f0e9dd",
   });
 
   if (meshViewport.webglAvailable) {
     mountAssemblyIntoGroup(meshViewport.partGroup, [samplePart], {
       previewOnly: true,
+      dense: true,
     });
     meshViewport.fitView();
   }
@@ -79,11 +80,12 @@ export function initCompareSlider(doc: Document): LandingController {
     });
     const slice = slicePartToToolpath(samplePart, slicerCfg);
     const beadVisual = buildToolpathVisual(slice, {
-      mode: "bead",
+      mode: "line",
       colorBy: "brand",
       maxLayer: slice.totalLayers,
-      brandColor: "#7c6bff",
+      brandColor: "#dedad2",
       nozzleMm: slicerCfg.nozzleMm,
+      xray: true,
     });
     gcodeViewport.partGroup.add(beadVisual);
     gcodeViewport.fitView();
@@ -124,6 +126,7 @@ export function initCompareSlider(doc: Document): LandingController {
     const clamped = clampPercent(percent);
     stage.style.setProperty("--split", `${clamped}%`);
     range.value = String(clamped);
+    range.style.setProperty("--fill", `${clamped}%`);
     if (readout) {
       readout.textContent = `${clamped}%`;
     }

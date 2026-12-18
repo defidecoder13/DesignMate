@@ -57,7 +57,21 @@ const HELP_ARTICLES: HelpArticle[] = [
     title: "STL Mesh Import & Parametric Warping",
     category: "Workflow",
     tags: ["stl", "import", "mesh", "upright", "scale", "rotate", "twist", "taper"],
-    body: "Use Import .stl in the header to load binary or ASCII STL meshes into the active part. Stand upright automatically detects the largest flat face or bounding orientation; you can also rotate in 90° steps, scale uniformly, apply parametric Twist and Taper, and slice or simplify the mesh for export.",
+    body: "Use Import .stl in the header to load binary or ASCII STL meshes into the active part. Stand upright automatically detects the largest flat face or bounding orientation; you can also rotate in 90° steps, scale uniformly, apply parametric Twist and Taper, and add any Surface Relief, Thin Fillet or custom Heightmap from the Relief tab. Back to parametric returns the part to its starter form. The mesh stays closed for slicing and export.",
+  },
+  {
+    id: "print-check",
+    title: "Print Check Before Download",
+    category: "Workflow",
+    tags: ["print check", "bed fit", "wall thickness", "volumetric flow", "overhang", "temperature", "clearance", "export"],
+    body: "The Export dialog runs a Print Check before you download. It compares the piece with the selected printer and filament: build volume fit, wall thickness against the nozzle, volumetric flow and speed against the hotend limit, temperatures against the filament profile, steep overhangs, mesh health, join clearance, and whether all parts fit on one plate. Each line is marked pass, warning or fail, and every warning or fail tells you which tab to change and to what value.",
+  },
+  {
+    id: "slicer-controls",
+    title: "Slicer Controls, Retraction & Pause",
+    category: "Slicing",
+    tags: ["slicer", "retraction", "z-hop", "travel speed", "first layer", "fan", "overhang threshold", "adaptive layer", "bold layers", "m600", "pause", "filament swap"],
+    body: "The Slicer tab controls the machine and filament, print mode, layer height, wall width, adaptive layer height with Min and Max layer, bold layers, print speed, travel speed, first layer speed, max volumetric flow, minimum layer time, overhang slowdown with its threshold angle, nozzle and bed temperature, part fan, retraction, Z-hop, relative extrusion (M83), and a filament swap pause Z that inserts an M600 change at that height. Printer and filament changes update nozzle, wall width, flow cap and temperatures automatically.",
   },
   {
     id: "print-notes",
@@ -92,8 +106,8 @@ const TOUR_STEPS: TourStep[] = [
     tip: "Tip: Scrub the bottom layer slider to check internal diffusers and bayonet rings.",
   },
   {
-    title: "4. Export Ready-to-Print Files",
-    detail: "Click Export in the header to tune Detail / Chord Deviation (live triangle & MB preview) and download .stl, .3mf, .gcode, Bambu .gcode.3mf, All Parts (.3mf), or High-Res PNG.",
+    title: "4. Check and Export Ready-to-Print Files",
+    detail: "Click Export in the header. Read the Print Check first: it lists bed fit, wall thickness, flow, temperatures, overhangs, mesh health, join clearance and plate fit, with the exact fix for each issue. Then tune Detail / Chord Deviation (live triangle & MB preview) and download .stl, .3mf, .gcode, Bambu .gcode.3mf, All Parts (.3mf), or High-Res PNG.",
     tip: "Tip: Log successful runs in Print Notes so you can repeat dialed-in settings anytime.",
   },
 ];

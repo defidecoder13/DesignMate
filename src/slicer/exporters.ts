@@ -489,7 +489,8 @@ function serialize3mfModelXml(
 
 function arrangePartTransforms(
   meshes: PrintMeshData[],
-  gapMm = 12
+  gapMm = 12,
+  bedWidth?: number
 ): Array<{ tx: number; ty: number; tz: number }> {
   if (meshes.length === 0) return [];
   if (meshes.length === 1) {
@@ -501,7 +502,10 @@ function arrangePartTransforms(
     (acc, m) => acc + Math.max(10, m.width + gapMm) * Math.max(10, m.depth + gapMm),
     0
   );
-  const rowLimit = Math.max(maxSingleW + gapMm, Math.sqrt(totalArea) * 1.15, 220);
+  const rowLimit =
+    typeof bedWidth === "number" && bedWidth > 0
+      ? Math.max(maxSingleW, bedWidth)
+      : Math.max(maxSingleW + gapMm, Math.sqrt(totalArea) * 1.15, 220);
 
   const placements: Array<{ cx: number; cy: number; w: number; d: number }> = [];
   let cursorX = 0;
@@ -557,20 +561,34 @@ function arrangePartTransforms(
  */
 export function export3mf(
   parts: Array<{ name: string; geometry: THREE.BufferGeometry }>,
-  options: { arrangeBuildPlate?: boolean } = {}
+  options: {
+    arrangeBuildPlate?: boolean;
+    bedWidth?: number;
+    bedDepth?: number;
+  } = {}
 ): Uint8Array {
   const arrange = options.arrangeBuildPlate !== false;
   const meshes = parts.map((p) => extractPrintMeshData(p.geometry, arrange));
   const transforms = arrange
-    ? arrangePartTransforms(meshes, 12)
+    ? arrangePartTransforms(meshes, 12, options.bedWidth)
     : meshes.map(() => ({ tx: 0, ty: 0, tz: 0 }));
+  // Place the arranged plate in the middle of positive bed coordinates, so every
+  // slicer loads the parts inside the build plate instead of around the origin.
+  const centerX =
+    arrange && typeof options.bedWidth === "number" && options.bedWidth > 0
+      ? options.bedWidth * 0.5
+      : 0;
+  const centerY =
+    arrange && typeof options.bedDepth === "number" && options.bedDepth > 0
+      ? options.bedDepth * 0.5
+      : 0;
 
   const items = parts.map((p, idx) => ({
     id: idx + 1,
     name: p.name,
     mesh: meshes[idx],
-    tx: transforms[idx].tx,
-    ty: transforms[idx].ty,
+    tx: Number((transforms[idx].tx + centerX).toFixed(3)),
+    ty: Number((transforms[idx].ty + centerY).toFixed(3)),
     tz: transforms[idx].tz,
   }));
 

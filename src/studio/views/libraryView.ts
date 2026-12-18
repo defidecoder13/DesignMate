@@ -22,6 +22,7 @@ import {
 export interface LibraryViewOptions {
   onNotify?: (message: string, kind?: "info" | "error") => void;
   captureThumbnail?: () => string;
+  onFitView?: () => void;
 }
 
 const FAMILY_FILTERS: Array<{ id: "all" | PieceFamily; label: string }> = [
@@ -274,6 +275,7 @@ export function mountLibraryView(
       }
       store.replaceProject(nextProj, { resetHistory: true, dirty: true });
       store.setView("studio");
+      options.onFitView?.();
       options.onNotify?.(`Started new ${fam} piece`);
       return;
     }
@@ -354,6 +356,7 @@ export function mountLibraryView(
         case "open":
           store.replaceProject(proj.state, { resetHistory: true, dirty: false });
           store.setView("studio");
+          options.onFitView?.();
           options.onNotify?.(`Opened "${proj.name}"`);
           break;
         case "duplicate":

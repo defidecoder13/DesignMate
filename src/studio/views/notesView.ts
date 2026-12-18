@@ -40,6 +40,7 @@ export function mountNotesView(
   let editingId: string | null = null;
   let sourceGcodeFilename: string | undefined;
   let disposed = false;
+  let saveBtnEl: HTMLButtonElement | null = null;
 
   container.innerHTML = `
     <div class="dm-subview-inner dm-notes-view">
@@ -151,6 +152,15 @@ export function mountNotesView(
     container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `[data-note-field="${name}"]`
     )!;
+
+  saveBtnEl = container.querySelector<HTMLButtonElement>('[data-action="save-note"]');
+
+  const setEditing = (id: string | null) => {
+    editingId = id;
+    if (saveBtnEl) {
+      saveBtnEl.textContent = id ? "Update Print Note" : "Save Print Note";
+    }
+  };
 
   const clearError = () => {
     errorEl.hidden = true;
@@ -321,8 +331,8 @@ export function mountNotesView(
     };
 
     try {
-      await savePrintNote(payload);
-      editingId = null;
+      const saved = await savePrintNote(payload);
+      setEditing(saved.id);
       options.onNotify?.("Print note saved");
       await refreshNotes();
     } catch (err) {
@@ -346,7 +356,7 @@ export function mountNotesView(
       return;
     }
     if (target.closest('[data-action="reset-note-form"]')) {
-      editingId = null;
+      setEditing(null);
       sourceGcodeFilename = undefined;
       gcodeBadgeEl.hidden = true;
       clearError();
@@ -369,6 +379,12 @@ export function mountNotesView(
       clearError();
       try {
         await deletePrintNote(noteId);
+        if (editingId === noteId) {
+          setEditing(null);
+          sourceGcodeFilename = undefined;
+          gcodeBadgeEl.hidden = true;
+          formEl.reset();
+        }
         options.onNotify?.("Deleted print note");
         await refreshNotes();
       } catch (err) {
@@ -377,7 +393,7 @@ export function mountNotesView(
         );
       }
     } else if (action === "load") {
-      editingId = hit.id;
+      setEditing(hit.id);
       field("pieceName").value = hit.pieceName;
       field("printer").value = hit.printer;
       field("nozzleMm").value = String(hit.nozzleMm);

@@ -59,8 +59,8 @@ export function initOneTapDemo(doc: Document): LandingController {
     presetId: "vaso",
     height: 175,
     maxDiameter: 120,
-    finish: "ceramica",
-    color: "#cbbff0",
+    finish: "fosco",
+    color: "#f0e9dd",
   });
   let generationCount = 0;
 
@@ -68,6 +68,7 @@ export function initOneTapDemo(doc: Document): LandingController {
     if (viewport.webglAvailable) {
       mountAssemblyIntoGroup(viewport.partGroup, [currentPart], {
         previewOnly: true,
+        dense: true,
         bulb: currentPart.category === "mesa" || currentPart.category === "pendente",
       });
       viewport.fitView();

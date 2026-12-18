@@ -749,6 +749,75 @@ function buildFromStlImport(
     }
   }
 
+  // Surface reliefs, fillets and heightmap on imported STL meshes: displace each
+  // vertex along its radial direction from the Y axis so the topology stays closed.
+  const stlFluteDepth = clampFluteDepth(part.fluteDepth);
+  const stlReliefOn = part.printTex !== "none" && stlFluteDepth > 0;
+  const stlFileteOn = part.filete && clampFileteDepth(part.fileteDepth) > 0;
+  const stlHm =
+    part.heightmapData && part.heightmapData.data.length > 0
+      ? part.heightmapData
+      : null;
+  if (stlReliefOn || stlFileteOn || stlHm) {
+    const stlHmScale = stlHm ? computeHeightmapScale(stlHm) : 0;
+    const stlHmHeight = Number.isFinite(part.heightScale) ? part.heightScale : 0;
+    const stlVoronoiNu = Math.max(
+      4,
+      Math.round(Number.isFinite(part.fluteCount) ? part.fluteCount : 16)
+    );
+    const stlDetail = clamp(
+      Number.isFinite(part.texDetail) ? part.texDetail : 1,
+      0.25,
+      4
+    );
+    const stlVoronoiNv = Math.max(
+      3,
+      Math.round(
+        stlVoronoiNu * 0.5 * (hSpan / Math.max(20, maxR * 2)) * stlDetail
+      )
+    );
+    for (let i = 0; i < raw.length; i += 3) {
+      const x = raw[i];
+      const y = raw[i + 1];
+      const z = raw[i + 2];
+      const r = Math.hypot(x, z);
+      if (r < 1e-4) continue;
+      const t = clamp(y / hSpan, 0, 1);
+      const env = evalTextureEnvelope(
+        t,
+        part.textureFrom,
+        part.textureTo,
+        part.textureFeather
+      );
+      if (env <= 0) continue;
+      const theta = Math.atan2(-z, x);
+      let disp = 0;
+      if (stlReliefOn) {
+        disp +=
+          evalPrintTexNormalized(part, theta, t, stlVoronoiNu, stlVoronoiNv) *
+          (stlFluteDepth * 0.5);
+      }
+      if (stlFileteOn) {
+        disp += evalFileteDisplacement(part, theta, t);
+      }
+      if (stlHm && stlHmScale > 0) {
+        disp +=
+          sampleHeightmap(
+            stlHm,
+            stlHmScale,
+            theta,
+            t,
+            part.texTile,
+            part.texTileV,
+            part.texInvert
+          ) * stlHmHeight;
+      }
+      const k = Math.max(0.2, (r + env * disp) / r);
+      raw[i] = x * k;
+      raw[i + 2] = z * k;
+    }
+  }
+
   if (part.flipped) {
     const preFlip = computeBoundingBoxFromPositions(raw);
     for (let i = 0; i < raw.length; i += 3) {
@@ -802,7 +871,7 @@ function buildFromStlImport(
  */
 export function buildPieceGeometry(
   part: PieceModel,
-  options: { detailDeviationMm?: number; previewOnly?: boolean } = {}
+  options: { detailDeviationMm?: number; previewOnly?: boolean; dense?: boolean } = {}
 ): BuiltGeometry {
   const detailDeviationMm = Math.max(0, options.detailDeviationMm ?? 0);
   const previewOnly = Boolean(options.previewOnly);
@@ -873,8 +942,9 @@ export function buildPieceGeometry(
     part.texThreshold > 0.05;
 
   // Determine grid resolution
-  const baseR = previewOnly ? 36 : 92;
-  const baseC = previewOnly ? 52 : 120;
+  const dense = Boolean(options.dense);
+  const baseR = previewOnly ? (dense ? 124 : 48) : 92;
+  const baseC = previewOnly ? (dense ? 160 : 76) : 120;
   const secSides = part.sectionParams?.sides ?? part.sectionParams?.m ?? 0;
   const fluteSides = part.printTex !== "none" ? part.fluteCount : 0;
   const fileteSides = part.filete ? part.fileteCount : 0;

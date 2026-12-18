@@ -38,6 +38,7 @@ export interface SlicePartRequest {
   part: PieceModel;
   config: SlicerConfig;
   customFilaments?: FilamentProfile[];
+  detailDeviationMm?: number;
 }
 
 export interface ExportArtifactRequest {
@@ -230,7 +231,12 @@ function handleBuildGeometry(
 function handleSlicePart(
   req: SlicePartRequest
 ): { response: WorkerResponse; transfer: Transferable[] } {
-  const result = slicePartToToolpath(req.part, req.config, req.customFilaments);
+  const result = slicePartToToolpath(
+    req.part,
+    req.config,
+    req.customFilaments,
+    req.detailDeviationMm ?? 0
+  );
   const transferSet = new Set<ArrayBuffer>();
   for (const layer of result.layers) {
     addTransferable(transferSet, layer.speeds.buffer);
@@ -324,10 +330,19 @@ function handleExportArtifact(
       name: entry.name,
       built: buildPartGeometryForWorker(entry.part, geomOpts),
     }));
+    const platePrinter =
+      req.printer ??
+      (req.config
+        ? resolvePrinterConfig(req.config.printerId, req.customPrinters)
+        : undefined);
     try {
       const bytes = export3mf(
         builts.map((b) => ({ name: b.name, geometry: b.built.geometry })),
-        { arrangeBuildPlate: req.arrangeBuildPlate }
+        {
+          arrangeBuildPlate: req.arrangeBuildPlate,
+          bedWidth: platePrinter?.bedWidth,
+          bedDepth: platePrinter?.bedDepth,
+        }
       );
       return {
         response: {
@@ -351,7 +366,13 @@ function handleExportArtifact(
   const printer =
     req.printer ?? resolvePrinterConfig(req.config.printerId, req.customPrinters);
   const slice =
-    req.slice ?? slicePartToToolpath(primaryPart, req.config, req.customFilaments);
+    req.slice ??
+    slicePartToToolpath(
+      primaryPart,
+      req.config,
+      req.customFilaments,
+      req.detailDeviationMm ?? 0
+    );
 
   if (req.format === "gcode") {
     const text = exportGcodeText(slice, printer, req.config, req.customFilaments);

@@ -12,6 +12,9 @@ export interface HeaderCallbacks {
   captureThumbnail?: () => string;
   onOpenExport?: () => void;
   onNotify?: (message: string, kind?: "info" | "error") => void;
+  onToggleRail?: () => void;
+  onToggleInspector?: () => void;
+  onFitView?: () => void;
 }
 
 export interface HeaderController {
@@ -47,32 +50,31 @@ export function createHeader(
 ): HeaderController {
   container.innerHTML = `
     <div class="dm-header-left">
-      <a href="index.html" class="dm-brand" aria-label="DesignMate home">
-        <svg viewBox="0 0 64 64" width="26" height="26" fill="none" aria-hidden="true">
-          <rect width="64" height="64" rx="16" fill="#161821" stroke="rgba(255,255,255,0.14)" />
-          <path d="M32 10L49 20V44L32 54L15 44V20L32 10Z" stroke="#8b7dff" stroke-width="2.5" stroke-linejoin="round" />
-          <path d="M21 23C24 19 40 19 43 23C46 27 20 30 22 35C24 40 43 38 43 43C43 47 25 48 21 43" stroke="#e0dbff" stroke-width="3" stroke-linecap="round" />
-          <circle cx="32" cy="32" r="3" fill="#a78bfa" />
+      <button type="button" class="dm-icon-btn dm-mobile-drawer-btn" data-action="toggle-rail" aria-label="Open sections" title="Sections">☰</button>
+      <a href="index.html" class="dm-brand" aria-label="DesignMate home" title="Back to DesignMate home">
+        <svg viewBox="0 0 32 32" width="26" height="26" fill="none" aria-hidden="true">
+          <circle cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="2" />
+          <path d="M16 7.5c5 0 8.5 3.5 8.5 8.5s-3.5 8.5-8.5 8.5-7-3-7-7 2.5-5.5 5.5-5.5 4.5 2 4.5 4.5-1.5 3-3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
         <span class="dm-brand-title">DesignMate</span>
       </a>
 
-      <div class="dm-header-history">
-        <button type="button" class="dm-icon-btn" data-action="undo" title="Undo (Ctrl/Cmd+Z)">↶</button>
-        <button type="button" class="dm-icon-btn" data-action="redo" title="Redo (Ctrl/Cmd+Shift+Z)">↷</button>
+      <div class="dm-header-history" role="group" aria-label="History">
+        <button type="button" class="dm-icon-btn" data-action="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo">↶</button>
+        <button type="button" class="dm-icon-btn" data-action="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo">↷</button>
       </div>
 
       <div class="dm-project-title-wrap">
-        <input type="text" class="dm-project-name" data-project-name aria-label="Project name" />
+        <input type="text" class="dm-project-name" data-project-name aria-label="Project name" placeholder="Untitled piece" title="Rename project" />
         <span class="dm-dirty-dot" data-dirty-indicator title="Unsaved changes">●</span>
       </div>
     </div>
 
     <div class="dm-header-center">
-      <button type="button" class="dm-btn dm-btn-secondary" data-action="save-project">${i18n("Save")}</button>
-      <div class="dm-taste-pair">
-        <button type="button" class="dm-btn dm-btn-accent-soft" data-action="surprise">${i18n("Surprise me")}</button>
-        <button type="button" class="dm-btn dm-btn-ghost" data-action="dislike">${i18n("Not for me")}</button>
+      <button type="button" class="dm-btn dm-btn-secondary" data-action="save-project" title="Save to local Library">${i18n("Save")}</button>
+      <div class="dm-taste-pair" role="group" aria-label="Taste actions">
+        <button type="button" class="dm-btn dm-btn-accent-soft" data-action="surprise" title="Generate a new variation">${i18n("Surprise me")}</button>
+        <button type="button" class="dm-btn dm-btn-ghost" data-action="dislike" title="Steer away from this look">${i18n("Not for me")}</button>
       </div>
     </div>
 
@@ -80,9 +82,10 @@ export function createHeader(
       <button type="button" class="dm-btn dm-btn-ghost" data-action="import-json" title="Open .json project">Open .json</button>
       <button type="button" class="dm-btn dm-btn-ghost" data-action="export-json" title="Download .json project">Save .json</button>
       <button type="button" class="dm-btn dm-btn-ghost" data-action="import-stl" title="Import .stl mesh">Import .stl</button>
-      <button type="button" class="dm-btn dm-btn-ghost" data-action="toggle-theme" aria-label="Toggle theme"></button>
-      <button type="button" class="dm-btn dm-btn-ghost" data-action="toggle-lang" aria-label="Toggle language"></button>
-      <button type="button" class="dm-btn dm-btn-primary" data-action="open-export">${i18n("Export")}</button>
+      <button type="button" class="dm-icon-btn dm-mobile-drawer-btn" data-action="toggle-inspector" aria-label="Open inspector" title="Inspector">⚙</button>
+      <button type="button" class="dm-btn dm-btn-ghost" data-action="toggle-theme" aria-label="Toggle theme" title="Toggle light / dark theme"></button>
+      <button type="button" class="dm-btn dm-btn-ghost" data-action="toggle-lang" aria-label="Toggle language" title="Switch language"></button>
+      <button type="button" class="dm-btn dm-btn-primary" data-action="open-export" title="Export STL, 3MF, G-code, or PNG">${i18n("Export")}</button>
     </div>
 
     <input type="file" accept=".json,application/json" hidden data-file-json />
@@ -102,6 +105,8 @@ export function createHeader(
   const themeBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-theme"]')!;
   const langBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-lang"]')!;
   const exportBtn = container.querySelector<HTMLButtonElement>('[data-action="open-export"]')!;
+  const railToggleBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-rail"]');
+  const inspectorToggleBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-inspector"]');
   const jsonInput = container.querySelector<HTMLInputElement>('[data-file-json]')!;
   const stlInput = container.querySelector<HTMLInputElement>('[data-file-stl]')!;
 
@@ -151,8 +156,14 @@ export function createHeader(
     }
   };
 
-  const onSurprise = () => store.applySurprise({ lockFamily: true });
-  const onDislike = () => store.applyNotForMe();
+  const onSurprise = () => {
+    store.applySurprise({ lockFamily: true });
+    callbacks.onFitView?.();
+  };
+  const onDislike = () => {
+    store.applyNotForMe();
+    callbacks.onFitView?.();
+  };
 
   const onExportJson = () => {
     const proj = store.project;
@@ -185,6 +196,7 @@ export function createHeader(
         return;
       }
       store.replaceProject(res.project.state, { resetHistory: false, dirty: true });
+      callbacks.onFitView?.();
       callbacks.onNotify?.(`Loaded "${res.project.name}"`);
     } catch (err) {
       callbacks.onNotify?.(
@@ -263,6 +275,7 @@ export function createHeader(
         },
         { geometryDirty: true, sliceDirty: true }
       );
+      callbacks.onFitView?.();
       callbacks.onNotify?.(
         `Imported ${file.name} (${parsed.triangleCount.toLocaleString("en-US")} tris)`
       );
@@ -286,6 +299,9 @@ export function createHeader(
     callbacks.onOpenExport?.();
   };
 
+  const onToggleRail = () => callbacks.onToggleRail?.();
+  const onToggleInspector = () => callbacks.onToggleInspector?.();
+
   undoBtn.addEventListener("click", onUndo);
   redoBtn.addEventListener("click", onRedo);
   nameInput.addEventListener("input", onNameInput);
@@ -300,6 +316,8 @@ export function createHeader(
   themeBtn.addEventListener("click", onToggleTheme);
   langBtn.addEventListener("click", onToggleLang);
   exportBtn.addEventListener("click", onOpenExport);
+  railToggleBtn?.addEventListener("click", onToggleRail);
+  inspectorToggleBtn?.addEventListener("click", onToggleInspector);
 
   const unsub = store.subscribe(() => refresh());
   refresh();
@@ -322,6 +340,8 @@ export function createHeader(
       themeBtn.removeEventListener("click", onToggleTheme);
       langBtn.removeEventListener("click", onToggleLang);
       exportBtn.removeEventListener("click", onOpenExport);
+      railToggleBtn?.removeEventListener("click", onToggleRail);
+      inspectorToggleBtn?.removeEventListener("click", onToggleInspector);
     },
   };
 }
