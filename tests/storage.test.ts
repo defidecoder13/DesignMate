@@ -212,6 +212,42 @@ describe("local persistence (IndexedDB + localStorage)", () => {
       const origReloaded = await getProject("proj-stl-db");
       expect(origReloaded!.state.parts[0].stlImport!.positions[0]).toBe(-10.5);
     });
+
+    it("deep-clones sectionParams and fit across saveProject and duplicateProject", async () => {
+      const proj = makeSampleProject({ id: "proj-clone" });
+      proj.state.parts[0].sectionType = "wave";
+      proj.state.parts[0].sectionParams = { sides: 10, amp: 0.12 };
+      proj.state.parts[0].fit = {
+        to: "base-1",
+        role: "female",
+        joinType: "bayonet",
+        bayonetDia: 54,
+        bayonetPins: 3,
+        bayonetClear: 0.3,
+        bayonetWeb: "anel",
+        bayonetTop: true,
+      };
+
+      const saved = await saveProject(proj);
+      // Mutating caller's nested objects after save does not leak into DB
+      proj.state.parts[0].sectionParams.sides = 99;
+      proj.state.parts[0].fit.bayonetDia = 999;
+      expect(saved.state.parts[0].sectionParams.sides).toBe(10);
+      expect(saved.state.parts[0].fit.bayonetDia).toBe(54);
+
+      const copy = await duplicateProject("proj-clone");
+      copy.state.parts[0].sectionParams.sides = 24;
+      copy.state.parts[0].fit.bayonetDia = 72;
+      await saveProject(copy);
+
+      const originalFromDb = await getProject("proj-clone");
+      expect(originalFromDb?.state.parts[0].sectionParams).toEqual({
+        sides: 10,
+        amp: 0.12,
+      });
+      expect(originalFromDb?.state.parts[0].fit.bayonetDia).toBe(54);
+      expect(originalFromDb?.state.parts[0].fit.bayonetTop).toBe(true);
+    });
   });
 
   describe("JSON serialization and validateProjectImport", () => {
@@ -379,6 +415,78 @@ describe("local persistence (IndexedDB + localStorage)", () => {
       expect(
         Array.from(res.project.state.parts[0].stlImport!.positions)
       ).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    });
+
+    it("sanitizes wrong-typed scalar fields in part, sectionParams, fit, and slicer", () => {
+      const dirtyJson = JSON.stringify({
+        name: "Wrong Typed Fields",
+        state: {
+          parts: [
+            {
+              category: "vaso",
+              presetId: "vaso",
+              height: "not-a-number",
+              maxDiameter: null,
+              wallThickness: false,
+              bottomOpen: "yes",
+              sectionType: "nonexistent-section",
+              printTex: 999,
+              anelD: 42,
+              sectionParams: {
+                sides: "12",
+                amp: 0.15,
+                exponent: null,
+              },
+              fit: {
+                to: 123,
+                role: "invalid-role",
+                joinType: "glue",
+                bayonetDia: "52",
+                bayonetClear: 0.35,
+                bayonetTop: "true",
+              },
+            },
+          ],
+          slicer: {
+            nozzleMm: "0.4",
+            fillDensity: null,
+            vaseMode: "turbo",
+            printSpeedMmS: 120,
+          },
+        },
+      });
+
+      const res = validateProjectImport(dirtyJson);
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+
+      const part = res.project.state.parts[0];
+      expect(typeof part.height).toBe("number");
+      expect(Number.isFinite(part.height)).toBe(true);
+      expect(part.height).toBe(180); // Classic Vase defaultHeight
+      expect(part.maxDiameter).toBe(120); // Classic Vase defaultDiameter
+      expect(part.wallThickness).toBe(2.0);
+      expect(part.bottomOpen).toBe(false);
+      expect(part.sectionType).toBe("circle");
+      expect(part.printTex).toBe("none");
+      expect(part.anelD).toBe(46);
+      expect(part.sectionParams).toEqual({ amp: 0.15 });
+      expect(part.fit).toEqual({
+        to: null,
+        role: "none",
+        joinType: "bayonet",
+        bayonetDia: 52,
+        bayonetPins: 3,
+        bayonetClear: 0.35,
+        bayonetWeb: "anel",
+        bayonetTop: false,
+      });
+
+      const slicer = res.project.state.slicer;
+      expect(slicer.nozzleMm).toBe(0.4);
+      expect(slicer.fillDensity).toBe(0);
+      expect(slicer.vaseMode).toBe("spiral");
+      expect(slicer.printSpeedMmS).toBe(120);
     });
   });
 

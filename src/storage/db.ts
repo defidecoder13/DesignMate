@@ -1,14 +1,23 @@
 import { createDefaultPart } from "../engine/presets";
 import type {
+  AccessoryMode,
   CageDeformation,
   FitJoinConfig,
+  FluteDirection,
   HeightmapData,
+  MaterialFinish,
+  MaterialType,
+  NozzleEffectType,
+  PartRole,
   PieceFamily,
   PieceModel,
   PrintNote,
   ProfilePoint,
   ProjectState,
+  ReliefType,
   SavedProject,
+  SectionParams,
+  SectionType,
   SlicerConfig,
   StlImportData,
 } from "../engine/types";
@@ -28,6 +37,100 @@ const VALID_FAMILIES: ReadonlySet<PieceFamily> = new Set([
   "arandela",
   "modular",
 ]);
+
+const VALID_ROLES: ReadonlySet<PartRole> = new Set([
+  "vaso",
+  "base",
+  "cupula",
+  "difusor",
+  "canopy",
+  "arandela",
+  "tray",
+  "plate",
+  "modulo",
+  "juncao",
+  "bastao",
+  "hangingRing",
+  "endCap",
+  "acessorio",
+  "imported",
+]);
+
+const VALID_SECTION_TYPES: ReadonlySet<SectionType> = new Set([
+  "circle",
+  "superellipse",
+  "wave",
+  "star",
+  "canelado",
+  "super",
+  "drawn",
+]);
+
+const VALID_RELIEFS: ReadonlySet<ReliefType> = new Set([
+  "none",
+  "ribbed",
+  "wavy",
+  "cushion",
+  "grid",
+  "fins",
+  "bark",
+  "voronoi",
+]);
+
+const VALID_FLUTE_DIRS: ReadonlySet<FluteDirection> = new Set([
+  "vertical",
+  "horizontal",
+  "diagonal",
+  "organic",
+  "chevron",
+]);
+
+const VALID_NP_TEX: ReadonlySet<NozzleEffectType> = new Set([
+  "none",
+  "onda",
+  "tricot",
+  "cordao",
+  "grao",
+  "furo",
+]);
+
+const VALID_MATERIALS: ReadonlySet<MaterialType> = new Set([
+  "PLA",
+  "PETG",
+  "Matte",
+  "Silk",
+  "Translucent",
+]);
+
+const VALID_FINISHES: ReadonlySet<MaterialFinish> = new Set([
+  "ceramica",
+  "fosco",
+  "acetinado",
+  "translucido",
+  "metalico",
+]);
+
+const VALID_ACCESSORY_MODES: ReadonlySet<AccessoryMode> = new Set([
+  "single",
+  "plate",
+  "cluster",
+  "chapa",
+]);
+
+const SECTION_PARAM_KEYS: ReadonlyArray<keyof SectionParams> = [
+  "exponent",
+  "aspect",
+  "sides",
+  "amp",
+  "sharpness",
+  "phase",
+  "m",
+  "n1",
+  "n2",
+  "n3",
+  "a",
+  "b",
+];
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -126,9 +229,9 @@ async function withStore<T>(
 ): Promise<T> {
   const db = await openDb();
   const tx = db.transaction(storeName, mode);
+  const done = transactionDone(tx);
   const store = tx.objectStore(storeName);
-  const result = await fn(store, tx);
-  await transactionDone(tx);
+  const [result] = await Promise.all([fn(store, tx), done]);
   return result;
 }
 
@@ -395,10 +498,166 @@ function sanitizeHeightmap(raw: unknown): HeightmapData | undefined {
   };
 }
 
+function sanitizeSectionParams(raw: unknown): SectionParams | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const clean: SectionParams = {};
+  for (const key of SECTION_PARAM_KEYS) {
+    const val = raw[key];
+    if (typeof val === "number" && Number.isFinite(val)) {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+
 function sanitizeFit(raw: unknown): Partial<FitJoinConfig> | undefined {
   if (!isPlainObject(raw)) return undefined;
-  return raw as Partial<FitJoinConfig>;
+  const clean: Partial<FitJoinConfig> = {};
+  if (raw.to === null || (typeof raw.to === "string" && raw.to.length > 0)) {
+    clean.to = raw.to;
+  }
+  if (raw.role === "male" || raw.role === "female" || raw.role === "none") {
+    clean.role = raw.role;
+  }
+  if (raw.joinType === "bayonet" || raw.joinType === "thread") {
+    clean.joinType = raw.joinType;
+  }
+  if (typeof raw.bayonetDia === "number" && Number.isFinite(raw.bayonetDia)) {
+    clean.bayonetDia = raw.bayonetDia;
+  }
+  if (typeof raw.bayonetPins === "number" && Number.isFinite(raw.bayonetPins)) {
+    clean.bayonetPins = raw.bayonetPins;
+  }
+  if (typeof raw.bayonetClear === "number" && Number.isFinite(raw.bayonetClear)) {
+    clean.bayonetClear = raw.bayonetClear;
+  }
+  if (
+    raw.bayonetWeb === "disco" ||
+    raw.bayonetWeb === "anel" ||
+    raw.bayonetWeb === "hastes"
+  ) {
+    clean.bayonetWeb = raw.bayonetWeb;
+  }
+  if (typeof raw.bayonetTop === "boolean") {
+    clean.bayonetTop = raw.bayonetTop;
+  }
+  return clean;
 }
+
+function pickEnum<T extends string>(
+  val: unknown,
+  allowed: ReadonlySet<T>
+): T | undefined {
+  return typeof val === "string" && allowed.has(val as T)
+    ? (val as T)
+    : undefined;
+}
+
+function copyValidFields<T extends object>(
+  raw: Record<string, unknown>,
+  target: Partial<T>,
+  numKeys: ReadonlyArray<keyof T>,
+  boolKeys: ReadonlyArray<keyof T>,
+  strKeys: ReadonlyArray<keyof T>
+): void {
+  const out = target as Record<string, unknown>;
+  for (const k of numKeys) {
+    const v = raw[k as string];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      out[k as string] = v;
+    }
+  }
+  for (const k of boolKeys) {
+    const v = raw[k as string];
+    if (typeof v === "boolean") {
+      out[k as string] = v;
+    }
+  }
+  for (const k of strKeys) {
+    const v = raw[k as string];
+    if (typeof v === "string" && v.length > 0) {
+      out[k as string] = v;
+    }
+  }
+}
+
+const PIECE_NUM_KEYS: ReadonlyArray<keyof PieceModel> = [
+  "height",
+  "maxDiameter",
+  "wallThickness",
+  "floorThickness",
+  "floorLayers",
+  "smoothing",
+  "twist",
+  "taper",
+  "tiltWall",
+  "fluteCount",
+  "fluteDepth",
+  "texThreshold",
+  "texDetail",
+  "textureFrom",
+  "textureTo",
+  "textureFeather",
+  "fileteCount",
+  "fileteDepth",
+  "heightScale",
+  "texTile",
+  "texTileV",
+  "feetHeight",
+  "npZ",
+  "npFreq",
+  "npDepth",
+  "npVCell",
+  "npOffset",
+  "npShape",
+  "npFlowMod",
+  "npFlowSolda",
+  "socketDia",
+  "baseHole",
+  "topHole",
+  "accDepth",
+  "accCorner",
+  "accCols",
+  "accRows",
+  "accFront",
+  "plateDensity",
+  "plateDepth",
+  "platePauseZ",
+  "clusterCups",
+  "clusterCupR",
+  "clusterCupLen",
+  "clusterDraft",
+  "clusterFillet",
+  "chapaLen",
+  "chapaOndas",
+  "chapaAlt",
+  "chapaEsp",
+  "chapaPasso",
+  "plateThick",
+  "plateHole",
+  "modularGrooveMm",
+  "modularLedChannelMm",
+];
+
+const PIECE_BOOL_KEYS: ReadonlyArray<keyof PieceModel> = [
+  "bottomOpen",
+  "topClosed",
+  "flipped",
+  "dentroLiso",
+  "texInvert",
+  "filete",
+  "socket",
+  "accNotch",
+  "plateVazado",
+  "chapaFuro",
+  "selfWatering",
+];
+
+const PIECE_STR_KEYS: ReadonlyArray<keyof PieceModel> = [
+  "name",
+  "presetId",
+  "color",
+];
 
 function hydratePart(
   raw: unknown,
@@ -423,23 +682,25 @@ function hydratePart(
     stlImport = stlRes.value;
   }
 
-  const category: PieceFamily =
-    typeof raw.category === "string" &&
-    VALID_FAMILIES.has(raw.category as PieceFamily)
-      ? (raw.category as PieceFamily)
-      : "vaso";
+  const category: PieceFamily = pickEnum(raw.category, VALID_FAMILIES) ?? "vaso";
 
   const overrides: Partial<PieceModel> = {
-    ...(raw as Partial<PieceModel>),
     id:
       typeof raw.id === "string" && raw.id.length > 0
         ? raw.id
         : `part-${index + 1}`,
     category,
+    role: pickEnum(raw.role, VALID_ROLES),
+    sectionType: pickEnum(raw.sectionType, VALID_SECTION_TYPES),
+    printTex: pickEnum(raw.printTex, VALID_RELIEFS),
+    fluteDir: pickEnum(raw.fluteDir, VALID_FLUTE_DIRS),
+    fileteDir: pickEnum(raw.fileteDir, VALID_FLUTE_DIRS),
+    npTex: pickEnum(raw.npTex, VALID_NP_TEX),
+    accessoryMode: pickEnum(raw.accessoryMode, VALID_ACCESSORY_MODES),
+    material: pickEnum(raw.material, VALID_MATERIALS),
+    finish: pickEnum(raw.finish, VALID_FINISHES),
     rings: sanitizeRings(raw.rings),
-    sectionParams: isPlainObject(raw.sectionParams)
-      ? (raw.sectionParams as PieceModel["sectionParams"])
-      : undefined,
+    sectionParams: sanitizeSectionParams(raw.sectionParams),
     drawnPoly: sanitizeCoordPairs(raw.drawnPoly),
     cage: sanitizeCage(raw.cage),
     heightmapData: sanitizeHeightmap(raw.heightmapData),
@@ -451,6 +712,67 @@ function hydratePart(
       : undefined,
     stlImport,
   };
+
+  copyValidFields(raw, overrides, PIECE_NUM_KEYS, PIECE_BOOL_KEYS, PIECE_STR_KEYS);
+
+  if (
+    raw.feet === "none" ||
+    raw.feet === "three" ||
+    raw.feet === "four" ||
+    raw.feet === "ring"
+  ) {
+    overrides.feet = raw.feet;
+  }
+  if (raw.socketWhere === "top" || raw.socketWhere === "bottom") {
+    overrides.socketWhere = raw.socketWhere;
+  }
+  if (
+    raw.accShape === "circle" ||
+    raw.accShape === "pill" ||
+    raw.accShape === "rectangle" ||
+    raw.accShape === "square" ||
+    raw.accShape === "drawn"
+  ) {
+    overrides.accShape = raw.accShape;
+  }
+  if (raw.accBottom === "flat" || raw.accBottom === "rounded") {
+    overrides.accBottom = raw.accBottom;
+  }
+  if (
+    raw.platePattern === "rings" ||
+    raw.platePattern === "fan" ||
+    raw.platePattern === "wavy" ||
+    raw.platePattern === "drawn"
+  ) {
+    overrides.platePattern = raw.platePattern;
+  }
+  if (raw.clusterArrange === "row" || raw.clusterArrange === "arc") {
+    overrides.clusterArrange = raw.clusterArrange;
+  }
+  if (
+    raw.clusterCupShape === "circle" ||
+    raw.clusterCupShape === "superellipse"
+  ) {
+    overrides.clusterCupShape = raw.clusterCupShape;
+  }
+  if (raw.sconceStyle === "open" || raw.sconceStyle === "closed") {
+    overrides.sconceStyle = raw.sconceStyle;
+  }
+  if (
+    raw.sconceForm === "concha" ||
+    raw.sconceForm === "bowl" ||
+    raw.sconceForm === "caixa" ||
+    raw.sconceForm === "cubo" ||
+    raw.sconceForm === "cilindro"
+  ) {
+    overrides.sconceForm = raw.sconceForm;
+  }
+  if (raw.sconceBulbDir === "upright" || raw.sconceBulbDir === "front") {
+    overrides.sconceBulbDir = raw.sconceBulbDir;
+  }
+  if (raw.anelD === 46 || raw.anelD === 57 || raw.anelD === 60) {
+    overrides.anelD = raw.anelD;
+  }
 
   return { ok: true, part: createDefaultPart(overrides) };
 }
@@ -944,11 +1266,12 @@ export async function deletePrintNote(id: string): Promise<void> {
 export async function clearAllLocalData(): Promise<void> {
   const db = await openDb();
   const tx = db.transaction([PROJECTS_STORE, NOTES_STORE], "readwrite");
+  const done = transactionDone(tx);
   await Promise.all([
     requestToPromise(tx.objectStore(PROJECTS_STORE).clear()),
     requestToPromise(tx.objectStore(NOTES_STORE).clear()),
+    done,
   ]);
-  await transactionDone(tx);
 
   try {
     if (typeof localStorage !== "undefined") {
