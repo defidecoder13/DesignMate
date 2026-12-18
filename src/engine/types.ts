@@ -308,7 +308,7 @@ export interface SlicerConfig {
   fanPercent: number;
   retractMm: number;
   relativeE: boolean;
-  pauseAtZ?: number;
+  pauseAtZ?: number | null;
   fitClearanceMm: number;
 }
 
@@ -427,4 +427,82 @@ export interface BuiltGeometry {
     lipNotch?: boolean;
     spiralAllowed?: boolean;
   };
+}
+
+export type SlowdownCode = 0 | 1 | 2 | 3;
+
+export type ToolpathMoveKind =
+  | "perimeter"
+  | "outer-wall"
+  | "inner-wall"
+  | "infill"
+  | "skin"
+  | "spiral"
+  | "travel";
+
+export interface ToolpathPoint {
+  /** Print-space X in mm (`x_print = x_three`) */
+  x: number;
+  /** Print-space Y in mm (`y_print = z_three`) */
+  y: number;
+  /** Print-space Z in mm (`z_print = y_three`, vertical height above build plate) */
+  z: number;
+  /** Filament extrusion delta for the move ending at this point (mm of 1.75 mm filament; 0 for travel) */
+  e: number;
+  /** Whether this move extrudes filament (`false` = travel) */
+  extrude?: boolean;
+  /** Extruded line width in mm */
+  width?: number;
+  /** Layer height in mm */
+  layerH?: number;
+  /** Move classification for G-code & toolpath visualization */
+  kind?: ToolpathMoveKind;
+  /** Local overhang angle from vertical in degrees */
+  overhangDeg?: number;
+  /** Flow multiplier applied at this segment (e.g. `npFlowMod` / `npFlowSolda`) */
+  flowScale?: number;
+  /** Computed print/travel speed in mm/s */
+  speedMmS?: number;
+  /** Active kinematics slowdown code (`0=normal`, `1=layer-time`, `2=overhang`, `3=volumetric`) */
+  slowdown?: SlowdownCode;
+  /** Zero-based layer index */
+  layerIndex?: number;
+}
+
+export interface ToolpathLayer {
+  index: number;
+  z: number;
+  layerH: number;
+  points: ToolpathPoint[];
+  speeds: Float32Array;
+  slowdowns: Uint8Array;
+  estimatedSeconds: number;
+  filamentGrams: number;
+  filamentMeters: number;
+  isPauseBefore?: boolean;
+}
+
+export interface SliceStats {
+  heightMm: number;
+  effectiveWallMm: number;
+  estimatedSeconds: number;
+  filamentGrams: number;
+  filamentMeters: number;
+  layerCount: number;
+  pointCount: number;
+  maxVolumetricFlowMm3S: number;
+  peakSpeedMmS: number;
+  minLayerTimeTriggered: number;
+  overhangSlowdownTriggered: number;
+  volumetricCapTriggered: number;
+}
+
+export interface SliceResult {
+  layers: ToolpathLayer[];
+  totalLayers: number;
+  modeUsed: VaseMode;
+  wallModeUsed: WallMode;
+  fallbackReason: string | null;
+  pauseAtZ: number | null;
+  stats: SliceStats;
 }
