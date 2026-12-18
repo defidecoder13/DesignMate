@@ -75,10 +75,9 @@ const ALL_NOZZLE_EFFECTS: readonly NozzleEffectType[] = [
 
 const ALL_FINISHES: readonly MaterialFinish[] = [
   "ceramica",
-  "fosco",
-  "acetinado",
-  "translucido",
-  "metalico",
+  "matte",
+  "latao",
+  "vidro",
 ];
 
 const STUDIO_PALETTE: readonly string[] = [
@@ -478,8 +477,8 @@ export function generateSurpriseVariation(
     targetCategory === "arandela" ||
     (targetCategory === "mesa" && targetRole !== "base");
   const finishWeights = ALL_FINISHES.map((f) => {
-    if (f === "translucido") return isLamp ? 1.8 : 0.15;
-    if (f === "ceramica" || f === "fosco") return 1.3;
+    if (f === "vidro") return isLamp ? 1.8 : 0.15;
+    if (f === "ceramica" || f === "matte") return 1.3;
     return 1.0;
   });
   const chosenFinish = weightedPick(ALL_FINISHES, finishWeights, rand);

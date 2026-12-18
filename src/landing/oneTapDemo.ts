@@ -59,7 +59,7 @@ export function initOneTapDemo(doc: Document): LandingController {
     presetId: "vaso",
     height: 175,
     maxDiameter: 120,
-    finish: "fosco",
+    finish: "matte",
     color: "#f0e9dd",
   });
   let generationCount = 0;

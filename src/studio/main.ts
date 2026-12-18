@@ -892,14 +892,13 @@ export function createStudioApp(
         }
       } else if (part.category === "chao" && i > 0) {
         const basePart = parts.find((p) => p.role === "base") ?? parts[0];
-        const tuboPart = parts.find((p) => p.role === "tubo");
-        const rodH = tuboPart?.rodLengthMm ?? tuboPart?.height ?? 600;
+        const baseH = basePart?.height ?? 40;
         if (part.role === "tampa") {
-          mesh.position.y = Math.max(0, (basePart?.height ?? 55) - 6);
+          mesh.position.y = 0;
         } else if (part.role === "tubo") {
-          mesh.position.y = Math.max(0, (basePart?.height ?? 55) - 4);
+          mesh.position.y = Math.max(0, baseH - 6);
         } else if (part.role === "cupula") {
-          mesh.position.y = Math.max(0, (basePart?.height ?? 55) + rodH - 25);
+          mesh.position.y = Math.max(0, baseH - 4);
         }
       } else if (part.category === "arandela" && (part.role === "tray" || part.role === "plate")) {
         xSconceOffset += (part.maxDiameter || 120) + 25;

@@ -61,25 +61,43 @@ export interface SectionParams {
 export type ReliefType =
   | "none"
   | "ribbed"
-  | "wavy"
-  | "cushion"
-  | "grid"
-  | "fins"
-  | "bark"
-  | "voronoi"
   | "grooves"
+  | "fins"
+  | "grid"
+  | "bark"
   | "rings"
+  | "wave_rings"
+  | "serpentine_ribs"
+  | "rings_ribs"
+  | "wavy"
+  | "guilloche"
+  | "vertical_waves"
   | "bubbles"
-  | "gyroid"
+  | "bumps"
+  | "lobes"
+  | "alternating_bulges"
+  | "balls"
+  | "cushion"
+  | "puffed"
   | "pyramid"
+  | "triangle"
   | "lattice"
+  | "cubes"
+  | "hexagon"
+  | "gyroid"
   | "sunflower"
   | "pineapple"
+  | "voronoi"
   | "origami"
   | "crumpled"
   | "chiseled"
-  | "cubes"
+  | "low_poly"
+  | "hammered"
   | "sand"
+  | "stepped_checker"
+  | "open_diamonds"
+  | "basket"
+  | "organic"
   | "openwork";
 
 export type FluteDirection =
@@ -134,10 +152,11 @@ export type MaterialType =
 
 export type MaterialFinish =
   | "ceramica"
-  | "fosco"
-  | "acetinado"
-  | "translucido"
-  | "metalico";
+  | "matte"
+  | "latao"
+  | "vidro";
+
+export type LegacyMaterialFinish = MaterialFinish | "fosco" | "acetinado" | "translucido" | "metalico";
 
 export type AccessoryMode = "single" | "plate" | "cluster" | "chapa" | "portacopos";
 

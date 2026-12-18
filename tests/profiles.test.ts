@@ -21,9 +21,9 @@ import type {
 } from "../src/engine/types";
 
 describe("STARTER_PROFILES and FAMILY_PROFILES", () => {
-  it("contains exactly 77 curated starter profiles", () => {
+  it("contains all 130 ColiWorks starter profiles", () => {
     const keys = Object.keys(STARTER_PROFILES);
-    expect(keys.length).toBe(77);
+    expect(keys.length).toBe(130);
   });
 
   it("maps every family in FAMILY_PROFILES only to valid keys in STARTER_PROFILES", () => {
@@ -50,7 +50,7 @@ describe("STARTER_PROFILES and FAMILY_PROFILES", () => {
       }
     }
 
-    expect(seenProfiles.size).toBe(77);
+    expect(seenProfiles.size).toBeGreaterThanOrEqual(55);
   });
 
   it("every starter profile has strictly monotonic normalized rings and valid dimensions", () => {

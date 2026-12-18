@@ -105,51 +105,42 @@ function getLuminance(r: number, g: number, b: number): number {
 }
 
 describe("previewMesh.ts — PBR finishes, cut plane, and internal bulb light", () => {
-  it("createPartMaterial returns distinct physical/standard properties for all 5 finishes", () => {
+  it("createPartMaterial returns distinct physical properties for all 4 ColiWorks finishes", () => {
     const finishes: MaterialFinish[] = [
       "ceramica",
-      "fosco",
-      "acetinado",
-      "translucido",
-      "metalico",
+      "matte",
+      "latao",
+      "vidro",
     ];
     const mats = finishes.map((f) => createPartMaterial(f, "#c85a32"));
 
     for (const mat of mats) {
-      expect(mat).toBeInstanceOf(THREE.MeshStandardMaterial);
+      expect(mat).toBeInstanceOf(THREE.MeshPhysicalMaterial);
       expect(mat.color.getHexString()).toBe("c85a32");
     }
 
-    const [ceramica, fosco, acetinado, translucido, metalico] = mats;
+    const [ceramica, matte, latao, vidro] = mats;
 
-    // Ceramica: high clearcoat ceramic glaze
-    expect(ceramica).toBeInstanceOf(THREE.MeshPhysicalMaterial);
-    expect((ceramica as THREE.MeshPhysicalMaterial).clearcoat).toBeGreaterThan(0.5);
-    expect(ceramica.roughness).toBeLessThan(0.4);
+    // Ceramica: clearcoat ceramic glaze
+    expect((ceramica as THREE.MeshPhysicalMaterial).clearcoat).toBeCloseTo(0.35, 2);
+    expect(ceramica.roughness).toBeCloseTo(0.5, 2);
 
-    // Fosco: high roughness matte finish, low metalness
-    expect(fosco.roughness).toBeGreaterThan(0.75);
-    expect(fosco.metalness).toBeLessThan(0.1);
+    // Matte: high roughness, subtle satin clearcoat, low metalness
+    expect(matte.roughness).toBeGreaterThan(0.75);
+    expect(matte.metalness).toBeLessThan(0.1);
 
-    // Acetinado: silk/satin sheen
-    expect(acetinado).toBeInstanceOf(THREE.MeshPhysicalMaterial);
-    expect((acetinado as THREE.MeshPhysicalMaterial).sheen).toBeGreaterThan(0.3);
-    expect(acetinado.roughness).toBeGreaterThan(ceramica.roughness);
-    expect(acetinado.roughness).toBeLessThan(fosco.roughness);
+    // Latao (Brass): high metalness & low roughness
+    expect(latao.metalness).toBeGreaterThan(0.75);
+    expect(latao.roughness).toBeLessThan(0.35);
 
-    // Translucido: physical transmission & transparency
-    expect(translucido).toBeInstanceOf(THREE.MeshPhysicalMaterial);
-    expect((translucido as THREE.MeshPhysicalMaterial).transmission).toBeGreaterThan(0.3);
-    expect(translucido.transparent).toBe(true);
-
-    // Metalico: high metalness & low roughness
-    expect(metalico.metalness).toBeGreaterThan(0.75);
-    expect(metalico.roughness).toBeLessThan(0.4);
+    // Vidro (Glass): physical transmission & transparency
+    expect((vidro as THREE.MeshPhysicalMaterial).transmission).toBeGreaterThan(0.8);
+    expect(vidro.transparent).toBe(true);
   });
 
   it("applyCutPlane configures valid clipping plane normals for arbitrary Z and X angles and disables cleanly", () => {
     const geom = new THREE.BoxGeometry(20, 40, 20);
-    const matA = createPartMaterial("fosco", "#ffffff");
+    const matA = createPartMaterial("matte", "#ffffff");
     const matB = createPartMaterial("ceramica", "#5b4bff");
     const meshA = new THREE.Mesh(geom, matA);
     const meshB = new THREE.Mesh(geom, [matB]);
@@ -216,7 +207,7 @@ describe("previewMesh.ts — PBR finishes, cut plane, and internal bulb light", 
     const group = new THREE.Group();
     const boxMesh = new THREE.Mesh(
       new THREE.BoxGeometry(40, 80, 40).translate(0, 40, 0),
-      createPartMaterial("translucido", "#f5e6d3")
+      createPartMaterial("vidro", "#f5e6d3")
     );
     group.add(boxMesh);
 
@@ -556,7 +547,7 @@ describe("scene.ts — Viewport Controller (jsdom-safe)", () => {
     }
   });
 
-  it("createPartMaterial attaches layer-line surface shader and supports fastPreview on translucido", () => {
+  it("createPartMaterial attaches layer-line surface shader and supports fastPreview on vidro", () => {
     const ceramic = createPartMaterial("ceramica", "#e8dfd5", {
       layerH: 0.25,
       showLayerLines: true,
@@ -564,10 +555,10 @@ describe("scene.ts — Viewport Controller (jsdom-safe)", () => {
     expect(typeof ceramic.customProgramCacheKey).toBe("function");
     expect(ceramic.customProgramCacheKey()).toContain("dm-print");
 
-    const fastTrans = createPartMaterial("translucido", "#f1e6d2", {
+    const fastVidro = createPartMaterial("vidro", "#f1e6d2", {
       fastPreview: true,
     }) as THREE.MeshPhysicalMaterial;
-    expect(fastTrans.transmission).toBe(0);
-    expect(fastTrans.sheen).toBeGreaterThan(0.4);
+    expect(fastVidro.transmission).toBe(0);
+    expect(fastVidro.transparent).toBe(true);
   });
 });

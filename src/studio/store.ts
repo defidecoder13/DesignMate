@@ -442,7 +442,7 @@ export function buildAdditionalPart(
       maxDiameter: Math.max(55, Math.round((primary?.maxDiameter ?? 140) * 0.56)),
       bottomOpen: true,
       topClosed: false,
-      finish: "translucido",
+      finish: "vidro",
       color: "#f2ede4",
       socket: false,
       fit: {
@@ -605,7 +605,7 @@ export function buildAdditionalPart(
     presetId: role === "base" ? "peTotem" : role === "cupula" ? "cupPlisse" : undefined,
     name: labelMap[role] ?? role,
     bottomOpen: role === "cupula" || role === "modulo",
-    finish: role === "cupula" ? "translucido" : "fosco",
+    finish: role === "cupula" ? "vidro" : "matte",
     socket: role === "base" || role === "arandela",
   });
 }

@@ -36,6 +36,8 @@ const VALID_FAMILIES: ReadonlySet<PieceFamily> = new Set([
   "acessorio",
   "arandela",
   "modular",
+  "painel",
+  "chao",
 ]);
 
 const VALID_ROLES: ReadonlySet<PartRole> = new Set([
@@ -47,6 +49,10 @@ const VALID_ROLES: ReadonlySet<PartRole> = new Set([
   "arandela",
   "tray",
   "plate",
+  "painel",
+  "clipe",
+  "tampa",
+  "tubo",
   "modulo",
   "juncao",
   "bastao",
@@ -63,18 +69,53 @@ const VALID_SECTION_TYPES: ReadonlySet<SectionType> = new Set([
   "star",
   "canelado",
   "super",
+  "polygon",
+  "engrenagem",
+  "gota",
   "drawn",
 ]);
 
 const VALID_RELIEFS: ReadonlySet<ReliefType> = new Set([
   "none",
   "ribbed",
-  "wavy",
-  "cushion",
-  "grid",
+  "grooves",
   "fins",
+  "grid",
   "bark",
+  "rings",
+  "wave_rings",
+  "serpentine_ribs",
+  "rings_ribs",
+  "wavy",
+  "guilloche",
+  "vertical_waves",
+  "bubbles",
+  "bumps",
+  "lobes",
+  "alternating_bulges",
+  "balls",
+  "cushion",
+  "puffed",
+  "pyramid",
+  "triangle",
+  "lattice",
+  "cubes",
+  "hexagon",
+  "gyroid",
+  "sunflower",
+  "pineapple",
   "voronoi",
+  "origami",
+  "crumpled",
+  "chiseled",
+  "low_poly",
+  "hammered",
+  "sand",
+  "stepped_checker",
+  "open_diamonds",
+  "basket",
+  "organic",
+  "openwork",
 ]);
 
 const VALID_FLUTE_DIRS: ReadonlySet<FluteDirection> = new Set([
@@ -92,6 +133,16 @@ const VALID_NP_TEX: ReadonlySet<NozzleEffectType> = new Set([
   "cordao",
   "grao",
   "furo",
+  "tecido",
+  "espinhos",
+  "torcido",
+  "facetado",
+  "mesh",
+  "coil",
+  "columns",
+  "pontos",
+  "distorcao",
+  "swell",
 ]);
 
 const VALID_MATERIALS: ReadonlySet<MaterialType> = new Set([
@@ -104,17 +155,27 @@ const VALID_MATERIALS: ReadonlySet<MaterialType> = new Set([
 
 const VALID_FINISHES: ReadonlySet<MaterialFinish> = new Set([
   "ceramica",
-  "fosco",
-  "acetinado",
-  "translucido",
-  "metalico",
+  "matte",
+  "latao",
+  "vidro",
 ]);
+
+function normalizeLegacyFinish(raw: unknown): MaterialFinish | undefined {
+  if (raw === "ceramica" || raw === "matte" || raw === "latao" || raw === "vidro") {
+    return raw;
+  }
+  if (raw === "fosco" || raw === "acetinado") return "matte";
+  if (raw === "translucido") return "vidro";
+  if (raw === "metalico") return "latao";
+  return undefined;
+}
 
 const VALID_ACCESSORY_MODES: ReadonlySet<AccessoryMode> = new Set([
   "single",
   "plate",
   "cluster",
   "chapa",
+  "portacopos",
 ]);
 
 const SECTION_PARAM_KEYS: ReadonlyArray<keyof SectionParams> = [
@@ -698,7 +759,7 @@ function hydratePart(
     npTex: pickEnum(raw.npTex, VALID_NP_TEX),
     accessoryMode: pickEnum(raw.accessoryMode, VALID_ACCESSORY_MODES),
     material: pickEnum(raw.material, VALID_MATERIALS),
-    finish: pickEnum(raw.finish, VALID_FINISHES),
+    finish: normalizeLegacyFinish(raw.finish) ?? pickEnum(raw.finish, VALID_FINISHES),
     rings: sanitizeRings(raw.rings),
     sectionParams: sanitizeSectionParams(raw.sectionParams),
     drawnPoly: sanitizeCoordPairs(raw.drawnPoly),

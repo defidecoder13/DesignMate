@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CutPlaneConfig, MaterialFinish } from "../engine/types";
+import type { CutPlaneConfig, LegacyMaterialFinish, MaterialFinish } from "../engine/types";
 
 const FALLBACK_COLOR = "#e8dfd5";
 const BULB_LIGHT_NAME = "designmate-bulb-light";
@@ -102,11 +102,12 @@ if (uDmLayerOn > 0.5) {
 }
 
 /**
- * Create a physically-based Three.js material matching one of DesignMate's 5 surface finishes,
- * enhanced with crisp anti-aliased 3D-printed filament layer lines and interior cavity depth.
+ * Create a physically-based Three.js material matching ColiWorks Studio's 4 surface finishes
+ * (`ceramica`, `matte`, `latao`, `vidro`, plus legacy aliases), enhanced with anti-aliased
+ * 3D-printed filament layer lines and interior cavity depth.
  */
 export function createPartMaterial(
-  finish: MaterialFinish,
+  finish: LegacyMaterialFinish,
   colorHex: string,
   options: PartMaterialOptions = {}
 ): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
@@ -115,19 +116,27 @@ export function createPartMaterial(
   const showLayerLines = options.showLayerLines ?? true;
   const fastPreview = options.fastPreview ?? false;
 
-  let material: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+  const normFinish: MaterialFinish =
+    finish === "ceramica" || finish === "matte" || finish === "latao" || finish === "vidro"
+      ? finish
+      : finish === "translucido"
+        ? "vidro"
+        : finish === "metalico"
+          ? "latao"
+          : "matte";
+
+  let material: THREE.MeshPhysicalMaterial;
   let backfaceDarken = 0.42;
   let layerDepth = 0.085;
 
-  switch (finish) {
+  switch (normFinish) {
     case "ceramica":
       material = new THREE.MeshPhysicalMaterial({
         color: baseColor,
-        roughness: 0.32,
+        roughness: 0.5,
         metalness: 0.0,
-        clearcoat: 0.7,
-        clearcoatRoughness: 0.18,
-        reflectivity: 0.7,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.45,
         envMapIntensity: 1.0,
         side: THREE.DoubleSide,
       });
@@ -135,11 +144,13 @@ export function createPartMaterial(
       layerDepth = 0.06;
       break;
 
-    case "fosco":
-      material = new THREE.MeshStandardMaterial({
+    case "matte":
+      material = new THREE.MeshPhysicalMaterial({
         color: baseColor,
         roughness: 0.82,
-        metalness: 0,
+        metalness: 0.0,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.6,
         envMapIntensity: 1.0,
         side: THREE.DoubleSide,
       });
@@ -147,68 +158,46 @@ export function createPartMaterial(
       layerDepth = 0.085;
       break;
 
-    case "acetinado":
-      material = new THREE.MeshPhysicalMaterial({
-        color: baseColor,
-        roughness: 0.42,
-        metalness: 0,
-        sheen: 0.34,
-        sheenRoughness: 0.4,
-        sheenColor: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.3),
-        clearcoat: 0.18,
-        clearcoatRoughness: 0.32,
-        envMapIntensity: 1.0,
-        side: THREE.DoubleSide,
-      });
-      backfaceDarken = 0.35;
-      layerDepth = 0.08;
-      break;
-
-    case "translucido":
+    case "vidro":
       if (fastPreview) {
-        // Single-pass frosted translucent PLA/PETG without costly full-scene transmission FBO
         material = new THREE.MeshPhysicalMaterial({
           color: baseColor,
-          roughness: 0.36,
+          roughness: 0.12,
           metalness: 0.0,
           transmission: 0,
-          sheen: 0.72,
-          sheenRoughness: 0.32,
-          sheenColor: new THREE.Color(0xfff1d6),
-          clearcoat: 0.38,
-          clearcoatRoughness: 0.22,
+          ior: 1.45,
           transparent: true,
-          opacity: 0.93,
-          envMapIntensity: 1.05,
+          opacity: 0.88,
+          envMapIntensity: 1.15,
           side: THREE.DoubleSide,
         });
       } else {
         material = new THREE.MeshPhysicalMaterial({
           color: baseColor,
-          roughness: 0.28,
+          roughness: 0.06,
           metalness: 0.0,
-          transmission: 0.52,
-          thickness: 5.5,
-          ior: 1.46,
+          clearcoat: 0.0,
+          transmission: 0.9,
+          ior: 1.45,
+          thickness: 6,
           transparent: true,
-          opacity: 0.88,
-          attenuationColor: baseColor.clone(),
-          attenuationDistance: 24,
-          clearcoat: 0.38,
-          clearcoatRoughness: 0.2,
-          envMapIntensity: 1.15,
+          opacity: 1.0,
+          attenuationColor: new THREE.Color(0xffffff),
+          attenuationDistance: Infinity,
+          envMapIntensity: 1.2,
           side: THREE.DoubleSide,
         });
       }
-      backfaceDarken = 0.58;
-      layerDepth = 0.09;
+      backfaceDarken = 0.6;
+      layerDepth = 0.08;
       break;
 
-    case "metalico":
-      material = new THREE.MeshStandardMaterial({
+    case "latao":
+      material = new THREE.MeshPhysicalMaterial({
         color: baseColor,
-        roughness: 0.24,
-        metalness: 0.88,
+        roughness: 0.28,
+        metalness: 0.9,
+        clearcoat: 0.0,
         envMapIntensity: 1.28,
         side: THREE.DoubleSide,
       });

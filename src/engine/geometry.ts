@@ -358,9 +358,148 @@ function evalPrintTexNormalized(
       break;
     }
 
-    case "openwork": {
+    case "openwork":
+    case "stepped_checker":
+    case "open_diamonds":
+    case "basket": {
+      if (part.printTex === "stepped_checker") {
+        const vF = Math.max(2, Math.round(count * 0.5));
+        const cu = Math.floor((((phase / TWO_PI) % 1) + 1) % 1 * 2);
+        const cv = Math.floor((((vF * t) % 1) + 1) % 1 * 2);
+        raw = ((cu + cv) % 2 === 0 ? 1 : -1) * 0.9;
+        break;
+      }
+      if (part.printTex === "open_diamonds") {
+        const vF = Math.max(2, Math.round(count * 0.5));
+        const du = Math.abs((((phase / TWO_PI) % 1) + 1) % 1 - 0.5) * 2;
+        const dv = Math.abs((((vF * t) % 1) + 1) % 1 - 0.5) * 2;
+        raw = (du + dv < 0.72 ? -1 : 1) * 0.95;
+        break;
+      }
+      if (part.printTex === "basket") {
+        const vF = Math.max(2, Math.round(count * 0.5));
+        const cellU = Math.floor(phase / Math.PI) % 2;
+        const cellV = Math.floor(vF * t * 2) % 2;
+        const wave = ((cellU + cellV) % 2 === 0 ? Math.sin(phase) : Math.sin(vF * TWO_PI * t));
+        raw = clamp(wave * 1.05, -1, 1);
+        break;
+      }
       const sample = evalVoronoiField(theta, t, voronoiNu, voronoiNv, part.fluteDir);
       raw = (1 - sample.cellInterior) * 2 - 1;
+      break;
+    }
+
+    case "wave_rings": {
+      const vF = clamp(Math.round(count * 0.45), 2, 60);
+      raw = Math.sin(vF * TWO_PI * t + 0.65 * Math.sin(theta * Math.max(4, Math.round(count * 0.25))));
+      break;
+    }
+
+    case "serpentine_ribs": {
+      raw = Math.sin(phase + 0.7 * Math.sin(t * Math.max(3, count * 0.25) * TWO_PI));
+      break;
+    }
+
+    case "rings_ribs": {
+      const vF = clamp(Math.round(count * 0.45), 2, 60);
+      raw = Math.cos(phase) * 0.55 + Math.cos(vF * TWO_PI * t) * 0.55;
+      raw = clamp(raw, -1, 1);
+      break;
+    }
+
+    case "guilloche": {
+      const s1 = Math.sin(phase + t * count * 1.5);
+      const s2 = Math.sin(phase - t * count * 1.5);
+      raw = clamp((s1 + s2) * 0.65, -1, 1);
+      break;
+    }
+
+    case "vertical_waves": {
+      raw = Math.sin(count * theta + 1.4 * Math.sin(t * TWO_PI * Math.max(2, detail * 3)));
+      break;
+    }
+
+    case "bumps": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const uCell = ((((phase / TWO_PI) % 1) + 1) % 1 - 0.5) * 2;
+      const vCell = ((((vF * t) % 1) + 1) % 1 - 0.5) * 2;
+      const r2 = uCell * uCell + vCell * vCell;
+      raw = r2 < 0.85 ? (1 - r2 / 0.85) * 1.6 - 0.6 : -0.6;
+      break;
+    }
+
+    case "lobes": {
+      const vF = Math.max(2, Math.round(count * 0.35));
+      raw = (Math.pow(Math.abs(Math.cos(phase * 0.5)), 0.55) * Math.sin(vF * TWO_PI * t)) * 1.1;
+      raw = clamp(raw, -1, 1);
+      break;
+    }
+
+    case "alternating_bulges": {
+      const vF = Math.max(2, Math.round(count * 0.45));
+      raw = Math.sin(phase) * Math.cos(vF * TWO_PI * t + (Math.floor(phase / Math.PI) % 2) * 1.2);
+      break;
+    }
+
+    case "balls": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const rowOff = (Math.floor(vF * t) % 2) * 0.5;
+      const du = ((((phase / TWO_PI + rowOff) % 1) + 1) % 1 - 0.5) * 2;
+      const dv = ((((vF * t) % 1) + 1) % 1 - 0.5) * 2;
+      const d = Math.hypot(du, dv);
+      raw = d < 0.85 ? Math.sqrt(Math.max(0, 1 - (d / 0.85) ** 2)) * 1.8 - 0.8 : -0.8;
+      break;
+    }
+
+    case "puffed": {
+      const vF = Math.max(2, Math.round(count * 0.4));
+      const pu = Math.abs(Math.sin(phase * 0.5));
+      const pv = Math.abs(Math.sin(vF * TWO_PI * t * 0.5));
+      raw = Math.pow(pu * pv, 0.4) * 2 - 1;
+      break;
+    }
+
+    case "triangle": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const triU = Math.abs((((phase / TWO_PI) % 1) + 1) % 1 - 0.5) * 2;
+      const triV = ((((vF * t) % 1) + 1) % 1);
+      raw = (triU < 1 - triV ? 1 : -1) * 0.85;
+      break;
+    }
+
+    case "hexagon": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const uH = ((((phase / TWO_PI) % 1) + 1) % 1 - 0.5) * 2;
+      const vH = ((((vF * t + (Math.floor(phase / TWO_PI) % 2) * 0.5) % 1) + 1) % 1 - 0.5) * 2;
+      const hexDist = Math.max(Math.abs(uH), Math.abs(uH) * 0.5 + Math.abs(vH) * 0.866);
+      raw = clamp((0.88 - hexDist) * 2.5, -1, 1);
+      break;
+    }
+
+    case "low_poly": {
+      const cu = Math.round((phase / TWO_PI) * 1.5);
+      const cv = Math.round(t * count * 0.5);
+      raw = (hash2(cu, cv) - 0.5) * 2;
+      break;
+    }
+
+    case "hammered": {
+      const vF = Math.max(2, Math.round(count * 0.55));
+      const cu = Math.floor(phase / TWO_PI);
+      const cv = Math.floor(vF * t);
+      const jU = (hash2(cu, cv) - 0.5) * 0.3;
+      const jV = (hash2(cv, cu) - 0.5) * 0.3;
+      const du = ((((phase / TWO_PI) % 1) + 1) % 1 - 0.5 + jU) * 2;
+      const dv = ((((vF * t) % 1) + 1) % 1 - 0.5 + jV) * 2;
+      const d = Math.hypot(du, dv);
+      raw = d < 0.9 ? -(1 - d * d) * 0.9 : 0.4;
+      break;
+    }
+
+    case "organic": {
+      const n1 = Math.sin(phase * 0.45 + 1.4 * Math.sin(t * 7 * detail));
+      const n2 = Math.cos(phase * 0.85 - 1.1 * Math.cos(t * 13 * detail + theta * 2));
+      raw = clamp((n1 + n2) * 0.55, -1, 1);
       break;
     }
 
@@ -1044,7 +1183,11 @@ export function buildPieceGeometry(
     0.88
   );
   const perforatingVoronoi =
-    (part.printTex === "voronoi" || part.printTex === "openwork") &&
+    (part.printTex === "voronoi" ||
+      part.printTex === "openwork" ||
+      part.printTex === "stepped_checker" ||
+      part.printTex === "open_diamonds" ||
+      part.printTex === "basket") &&
     !part.dentroLiso &&
     !part.selfWatering &&
     part.texThreshold > 0.05;

@@ -481,7 +481,7 @@ export function suggestIdealSlicerSettings(
   const largePiece = (part.maxDiameter || 100) > 130 || (part.height || 100) > 170;
   const openBase = Boolean(part.bottomOpen && !part.chao);
 
-  const isTranslucent = filament.material === "Translucent" || part.finish === "translucido";
+  const isTranslucent = filament.material === "Translucent" || part.finish === "vidro";
   const layerH = isTranslucent
     ? Number(clamp(nozzle * 0.65, 0.16, 0.55).toFixed(2))
     : Number(clamp(nozzle * 0.55, 0.14, 0.45).toFixed(2));

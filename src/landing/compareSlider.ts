@@ -60,7 +60,7 @@ export function initCompareSlider(doc: Document): LandingController {
     npFreq: 16,
     npDepth: 1.8,
     npVCell: 4.5,
-    finish: "fosco",
+    finish: "matte",
     color: "#f0e9dd",
   });
 

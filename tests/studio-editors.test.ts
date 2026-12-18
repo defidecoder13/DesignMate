@@ -538,13 +538,13 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
       expect(app.store.activeInspectorTab).toBe(tab);
     }
 
-    // Back to Shape: verify all 77 starter profiles can be shown with SVG thumbnails
+    // Back to Shape: verify all 130 starter profiles can be shown with SVG thumbnails
     root.querySelector<HTMLButtonElement>('[data-inspector-tab="shape"]')!.click();
     const showAllBtn = root.querySelector<HTMLButtonElement>('[data-toggle-all-profiles]');
     expect(showAllBtn).not.toBeNull();
     showAllBtn!.click();
     const profileCards = root.querySelectorAll('[data-preset-id]');
-    expect(profileCards.length).toBe(77);
+    expect(profileCards.length).toBe(130);
 
     // 2. Surprise me / Not for me
     const beforeId = app.store.getActivePart().presetId;
@@ -664,9 +664,9 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     expect(nozzleSel.value).toBe(String(app.store.project.slicer.nozzleMm));
     expect(Number(nozzleTempInput.value)).toBe(app.store.project.slicer.nozzleTempC);
 
-    // 6. Sibling part add/rename/delete refreshes <select data-fit="to"> options on Relief tab
+    // 6. Sibling part add/rename/delete refreshes <select data-fit="to"> options on Parts tab
     const origPartId = app.store.project.activePartId;
-    root.querySelector<HTMLButtonElement>('[data-inspector-tab="relief"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-inspector-tab="parts"]')!.click();
     app.store.updateActivePart((p) => {
       p.fit.role = "male";
     });

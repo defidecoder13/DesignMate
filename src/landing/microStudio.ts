@@ -136,7 +136,7 @@ export function initMicroStudio(doc: Document): LandingController {
     presetId: "peTotem",
     height: 92,
     maxDiameter: 96,
-    finish: "acetinado",
+    finish: "ceramica",
     color: "#e07b3c",
   });
 
@@ -151,7 +151,7 @@ export function initMicroStudio(doc: Document): LandingController {
     fluteDepth: 4.2,
     twist: 0,
     bottomOpen: true,
-    finish: "fosco",
+    finish: "matte",
     color: "#efe8dc",
   });
 

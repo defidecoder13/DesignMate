@@ -2,8 +2,8 @@ import { orientStlUpright, computeEffectiveWallMm } from "../engine/geometry";
 import { planWallGrid } from "../engine/painel";
 import {
   createDefaultPart,
-  FAMILY_PROFILES,
   getProfileLabel,
+  getStarterProfilesForPart,
   STARTER_PROFILES,
 } from "../engine/presets";
 import { profileToSvgPath } from "../engine/profiles";
@@ -12,7 +12,6 @@ import type {
   FluteDirection,
   HeightmapData,
   MaterialFinish,
-  MaterialType,
   NozzleEffectType,
   PainelDesenho,
   PainelEfeito,
@@ -81,30 +80,125 @@ const FAMILIES: Array<{ id: PieceFamily; label: string }> = [
   { id: "chao", label: "Floor lamp" },
 ];
 
-const RELIEF_CARDS: Array<{ id: ReliefType; label: string }> = [
-  { id: "none", label: "None" },
-  { id: "ribbed", label: "Ribbed" },
-  { id: "grooves", label: "Grooves" },
-  { id: "fins", label: "Fins" },
-  { id: "grid", label: "Grid" },
-  { id: "bark", label: "Bark" },
-  { id: "rings", label: "Rings" },
-  { id: "wavy", label: "Wavy" },
-  { id: "bubbles", label: "Bubbles" },
-  { id: "cushion", label: "Cushion" },
-  { id: "pyramid", label: "Pyramid" },
-  { id: "lattice", label: "Lattice" },
-  { id: "cubes", label: "Cubes" },
-  { id: "gyroid", label: "Gyroid" },
-  { id: "sunflower", label: "Sunflower" },
-  { id: "pineapple", label: "Pine cone" },
-  { id: "voronoi", label: "Open Diamonds" },
-  { id: "origami", label: "Origami" },
-  { id: "crumpled", label: "Crumpled" },
-  { id: "chiseled", label: "Chiseled" },
-  { id: "sand", label: "Sand grain" },
-  { id: "openwork", label: "Openwork" },
+interface ReliefFamilyDef {
+  id: string;
+  label: string;
+  variants: Array<{ id: ReliefType; label: string }>;
+}
+
+const RELIEF_FAMILIES: ReliefFamilyDef[] = [
+  { id: "lisa", label: "Smooth", variants: [{ id: "none", label: "Smooth" }] },
+  {
+    id: "vertical",
+    label: "Vertical",
+    variants: [
+      { id: "ribbed", label: "Ribbed" },
+      { id: "grooves", label: "Grooves" },
+      { id: "fins", label: "Fins" },
+      { id: "grid", label: "Grid" },
+      { id: "bark", label: "Bark" },
+    ],
+  },
+  {
+    id: "aneis",
+    label: "Rings",
+    variants: [
+      { id: "rings", label: "Rings" },
+      { id: "wave_rings", label: "Wave rings" },
+      { id: "serpentine_ribs", label: "Serpentine ribs" },
+      { id: "rings_ribs", label: "Rings × ribs" },
+    ],
+  },
+  {
+    id: "ondas",
+    label: "Waves",
+    variants: [
+      { id: "wavy", label: "Wavy" },
+      { id: "guilloche", label: "Guilloche" },
+      { id: "vertical_waves", label: "Vertical waves" },
+    ],
+  },
+  {
+    id: "bolhas",
+    label: "Bubbles",
+    variants: [
+      { id: "bubbles", label: "Bubbles" },
+      { id: "bumps", label: "Bumps" },
+      { id: "lobes", label: "Lobes" },
+      { id: "alternating_bulges", label: "Alternating bulges" },
+      { id: "balls", label: "Balls" },
+    ],
+  },
+  {
+    id: "almofada",
+    label: "Cushion",
+    variants: [
+      { id: "cushion", label: "Cushion" },
+      { id: "puffed", label: "Puffed" },
+    ],
+  },
+  {
+    id: "pontas",
+    label: "Points",
+    variants: [
+      { id: "pyramid", label: "Pyramid" },
+      { id: "triangle", label: "Triangle" },
+      { id: "lattice", label: "Lattice" },
+      { id: "cubes", label: "Cubes" },
+    ],
+  },
+  {
+    id: "celulas",
+    label: "Cells",
+    variants: [
+      { id: "hexagon", label: "Hexagon" },
+      { id: "gyroid", label: "Gyroid" },
+      { id: "sunflower", label: "Sunflower" },
+      { id: "pineapple", label: "Pine cone" },
+      { id: "voronoi", label: "Voronoi" },
+    ],
+  },
+  {
+    id: "facetas",
+    label: "Facets",
+    variants: [
+      { id: "origami", label: "Origami" },
+      { id: "crumpled", label: "Crumpled" },
+      { id: "chiseled", label: "Chiseled" },
+      { id: "low_poly", label: "Low poly" },
+    ],
+  },
+  {
+    id: "grao",
+    label: "Grain",
+    variants: [
+      { id: "hammered", label: "Hammered" },
+      { id: "sand", label: "Sand" },
+    ],
+  },
+  {
+    id: "vazados",
+    label: "Openwork",
+    variants: [
+      { id: "stepped_checker", label: "Stepped checker" },
+      { id: "open_diamonds", label: "Open diamonds" },
+      { id: "basket", label: "Basket" },
+      { id: "openwork", label: "Openwork" },
+    ],
+  },
+  {
+    id: "organico",
+    label: "Organic",
+    variants: [{ id: "organic", label: "Organic" }],
+  },
 ];
+
+function getReliefFamilyForVariant(variant: ReliefType): ReliefFamilyDef {
+  return (
+    RELIEF_FAMILIES.find((fam) => fam.variants.some((v) => v.id === variant)) ??
+    RELIEF_FAMILIES[0]
+  );
+}
 
 const FLUTE_DIRS: Array<{ id: FluteDirection; label: string }> = [
   { id: "vertical", label: "Vertical" },
@@ -114,7 +208,7 @@ const FLUTE_DIRS: Array<{ id: FluteDirection; label: string }> = [
   { id: "chevron", label: "Chevron" },
 ];
 
-const NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
+const MESH_NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
   { id: "none", label: "None" },
   { id: "tecido", label: "Weave" },
   { id: "grao", label: "Grain" },
@@ -122,7 +216,10 @@ const NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
   { id: "espinhos", label: "Spikes" },
   { id: "torcido", label: "Spiral" },
   { id: "facetado", label: "Faceted" },
-  { id: "tricot", label: "Lace (Tricot)" },
+];
+
+const SPIRAL_NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
+  { id: "tricot", label: "Lace" },
   { id: "mesh", label: "Grid" },
   { id: "coil", label: "Coil" },
   { id: "columns", label: "Columns" },
@@ -133,39 +230,51 @@ const NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
   { id: "furo", label: "Open Weave" },
 ];
 
-const SCENE_LIGHTS: Array<{ id: SceneLightPreset; label: string }> = [
-  { id: "estudio", label: "Studio" },
-  { id: "quente", label: "Warm" },
-  { id: "dramatica", label: "Dramatic" },
-  { id: "difusa", label: "Diffuse" },
+const SCENE_LIGHTS: Array<{ id: SceneLightPreset; label: string; dot: string }> = [
+  { id: "estudio", label: "Studio", dot: "#eef2f8" },
+  { id: "quente", label: "Warm", dot: "#ffd8a8" },
+  { id: "dramatica", label: "Dramatic", dot: "#7c88a1" },
+  { id: "difusa", label: "Diffuse", dot: "#d7e0ea" },
 ];
 
-const MATERIALS: MaterialType[] = ["PLA", "PETG", "Matte", "Silk", "Translucent"];
-
-const FINISHES: Array<{ id: MaterialFinish; label: string }> = [
-  { id: "ceramica", label: "Ceramic" },
-  { id: "fosco", label: "Matte" },
-  { id: "acetinado", label: "Satin" },
-  { id: "translucido", label: "Translucent" },
-  { id: "metalico", label: "Metallic" },
+const FINISHES: Array<{ id: MaterialFinish; label: string; swatch: string }> = [
+  { id: "ceramica", label: "Ceramic", swatch: "linear-gradient(135deg,#f5f2eb,#d8d0c4)" },
+  { id: "matte", label: "Matte", swatch: "linear-gradient(135deg,#dcd5ca,#b9afa1)" },
+  { id: "latao", label: "Brass", swatch: "linear-gradient(135deg,#e2c275,#9e7b32)" },
+  { id: "vidro", label: "Glass", swatch: "linear-gradient(135deg,#eef6fc,#bfd9ea)" },
 ];
 
 const PALETTE_SWATCHES = [
-  "#e6e1d6",
-  "#d8c7b2",
-  "#c67d53",
-  "#b55d44",
-  "#8f9e8b",
-  "#5a7366",
-  "#526b82",
-  "#3e4d5c",
-  "#d9a45b",
-  "#a88766",
-  "#7b6a58",
-  "#c4b7cb",
-  "#2f3237",
-  "#f2ede4",
+  "#E6E3DC",
+  "#D8CFC0",
+  "#EBE7DF",
+  "#F1ECE1",
+  "#E8DCC6",
+  "#C9B79C",
+  "#8A4A2A",
+  "#5A4632",
+  "#3E5B4A",
+  "#2C2E33",
+  "#1F2024",
+  "#FFFFFF",
 ];
+
+const GLASS_NEUTRALS = new Set(["#E6E3DC", "#D8CFC0", "#EBE7DF", "#F1ECE1", "#E8DCC6"]);
+
+function convertColorForFinish(
+  prevFinish: MaterialFinish,
+  nextFinish: MaterialFinish,
+  colorHex: string
+): string {
+  const upper = String(colorHex || "").toUpperCase();
+  if (nextFinish === "vidro" && GLASS_NEUTRALS.has(upper)) {
+    return "#FFFFFF";
+  }
+  if (prevFinish === "vidro" && nextFinish !== "vidro" && upper === "#FFFFFF") {
+    return "#E6E3DC";
+  }
+  return colorHex;
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -351,6 +460,8 @@ export function createInspector(
   callbacks: InspectorCallbacks = {}
 ): InspectorController {
   let showAllProfiles = false;
+  let outlineSubTab: "lado" | "cima" = "lado";
+  let selectedReliefFamId = "";
   let collapsed = false;
   let renderedSignature = "";
   const foldedCards = new Set<string>();
@@ -366,7 +477,7 @@ export function createInspector(
         <button type="button" class="dm-tab-btn" data-inspector-tab="shape" role="tab">${i18n("Shape")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="relief" role="tab">${i18n("Relief")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="parts" role="tab">${i18n("Parts")}</button>
-        <button type="button" class="dm-tab-btn" data-inspector-tab="material" role="tab">${i18n("Material")}</button>
+        <button type="button" class="dm-tab-btn" data-inspector-tab="material" role="tab">${i18n("Appearance")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="slicer" role="tab">${i18n("Slicer")}</button>
       </div>
       <button type="button" class="dm-icon-btn dm-collapse-btn" data-action="toggle-collapse" title="Collapse inspector">»</button>
@@ -428,6 +539,8 @@ export function createInspector(
       Boolean(part.heightmapData),
       Boolean(part.marcaContours?.length),
       showAllProfiles,
+      outlineSubTab,
+      selectedReliefFamId,
       store.project.slicer.varLayer,
       store.project.slicer.vaseMode,
       (store.project.slicer.brimWidthMm ?? 0) > 0,
@@ -715,12 +828,15 @@ export function createInspector(
       return;
     }
 
-    const familyIds = FAMILY_PROFILES[part.category] ?? FAMILY_PROFILES.vaso;
+    const familyIds = getStarterProfilesForPart(part.category, part.role);
     const presetIds = showAllProfiles
       ? Object.keys(STARTER_PROFILES)
       : familyIds;
 
     const showProfileEditor =
+      part.category !== "painel" &&
+      part.category !== "modular" &&
+      part.category !== "arandela" &&
       part.role !== "canopy" &&
       part.role !== "tray" &&
       part.role !== "plate" &&
@@ -739,6 +855,12 @@ export function createInspector(
       part.accessoryMode === "plate" &&
       part.platePattern === "drawn";
 
+    const hideCrossSection =
+      part.category === "painel" ||
+      part.category === "arandela" ||
+      part.role === "tray" ||
+      part.role === "plate";
+
     bodyEl.innerHTML = `
       <section class="dm-card">
         <div class="dm-card-head">
@@ -755,44 +877,103 @@ export function createInspector(
         </div>
       </section>
 
-      <section class="dm-card">
-        <div class="dm-card-head">
-          <h3>Starter Forms</h3>
-          <button type="button" class="dm-link-btn" data-toggle-all-profiles>
-            ${showAllProfiles ? "Family only" : `Show all ${Object.keys(STARTER_PROFILES).length}`}
-          </button>
-        </div>
-        <div class="dm-preset-grid" data-preset-grid>
-          ${presetIds
-            .map((id) => {
-              const preset = STARTER_PROFILES[id];
-              if (!preset) return "";
-              const svgPath = profileToSvgPath(preset.rings, 44, 52);
-              const active = part.presetId === id;
-              return `
-                <button type="button" class="dm-preset-card ${active ? "is-active" : ""}" data-preset-id="${id}" title="${escapeHtml(getProfileLabel(id))}">
-                  <svg viewBox="0 0 44 52" width="38" height="44" aria-hidden="true">
-                    <path d="${svgPath}" fill="rgba(91,75,255,0.22)" stroke="currentColor" stroke-width="1.4" />
-                  </svg>
-                  <span>${escapeHtml(getProfileLabel(id))}</span>
-                </button>
-              `;
-            })
-            .join("")}
-        </div>
-      </section>
-
       ${renderFamilySpecificShapeControls(part)}
 
+      ${
+        showProfileEditor
+          ? `<section class="dm-card">
+              <div class="dm-card-head"><h3>Piece Profile</h3></div>
+              <div data-profile-editor-slot></div>
+            </section>`
+          : ""
+      }
+
+      ${
+        part.category !== "painel"
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head">
+            <h3>Outline</h3>
+            ${
+              !hideCrossSection
+                ? `<div class="dm-seg-pair" role="tablist">
+                    <button type="button" class="dm-chip-btn ${outlineSubTab === "lado" ? "is-active" : ""}" data-outline-tab="lado">Seen from the side</button>
+                    <button type="button" class="dm-chip-btn ${outlineSubTab === "cima" ? "is-active" : ""}" data-outline-tab="cima">Seen from above</button>
+                  </div>`
+                : ""
+            }
+          </div>
+
+          <div ${outlineSubTab === "cima" && !hideCrossSection ? "hidden" : ""}>
+            <div class="dm-card-subhead">
+              <span>Starter Forms (${presetIds.length})</span>
+              <button type="button" class="dm-link-btn" data-toggle-all-profiles>
+                ${showAllProfiles ? "Family only" : `Show all ${Object.keys(STARTER_PROFILES).length}`}
+              </button>
+            </div>
+            <div class="dm-preset-grid" data-preset-grid>
+              ${presetIds
+                .map((id) => {
+                  const preset = STARTER_PROFILES[id];
+                  if (!preset) return "";
+                  const svgPath = profileToSvgPath(preset.rings, 44, 52);
+                  const active = part.presetId === id;
+                  return `
+                    <button type="button" class="dm-preset-card ${active ? "is-active" : ""}" data-preset-id="${id}" title="${escapeHtml(getProfileLabel(id))}">
+                      <svg viewBox="0 0 44 52" width="38" height="44" aria-hidden="true">
+                        <path d="${svgPath}" fill="rgba(91,75,255,0.22)" stroke="currentColor" stroke-width="1.4" />
+                      </svg>
+                      <span>${escapeHtml(getProfileLabel(id))}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+            <label class="dm-field dm-mt-2">
+              <span>${i18n("Smoothing")} <strong data-val="smoothing"></strong></span>
+              <input type="range" min="0" max="1" step="0.05" data-bind="smoothing" />
+            </label>
+          </div>
+
+          ${
+            !hideCrossSection
+              ? `
+            <div ${outlineSubTab === "lado" ? "hidden" : ""}>
+              <label class="dm-field">
+                <span>Cross-section</span>
+                <select data-bind="sectionType">
+                  <option value="circle">Round (Circle)</option>
+                  <option value="polygon">Faceted (Polygon)</option>
+                  <option value="superellipse">Square (Rounded)</option>
+                  <option value="wave">Petal (Wave)</option>
+                  <option value="star">Star</option>
+                  <option value="canelado">Fluted</option>
+                  <option value="super">Flower</option>
+                  <option value="engrenagem">Teeth (Gear)</option>
+                  <option value="gota">Drop</option>
+                  <option value="drawn">Draw custom</option>
+                </select>
+              </label>
+              ${renderSectionParamsHtml(part)}
+              ${showFloorPlan ? `<div data-floorplan-editor-slot></div>` : ""}
+            </div>
+          `
+              : ""
+          }
+        </section>
+      `
+          : ""
+      }
+
       <section class="dm-card">
-        <div class="dm-card-head"><h3>Dimensions</h3></div>
+        <div class="dm-card-head"><h3>Size &amp; Shape</h3></div>
         <label class="dm-field">
           <span>${i18n("Height")} <strong data-val="height"></strong></span>
-          <input type="range" min="20" max="320" step="1" data-bind="height" />
+          <input type="range" min="20" max="${part.category === "chao" ? 1200 : 320}" step="1" data-bind="height" />
         </label>
         <label class="dm-field">
           <span>${i18n("Max diameter")} <strong data-val="maxDiameter"></strong></span>
-          <input type="range" min="30" max="300" step="1" data-bind="maxDiameter" />
+          <input type="range" min="30" max="320" step="1" data-bind="maxDiameter" />
         </label>
         <label class="dm-field">
           <span>${i18n("Wall")} <strong data-val="wallThickness"></strong></span>
@@ -807,63 +988,37 @@ export function createInspector(
           <label class="dm-inline-check"><input type="checkbox" data-bind="topClosed" /><span>Closed top</span></label>
           <label class="dm-inline-check"><input type="checkbox" data-bind="flipped" /><span>Flipped</span></label>
         </div>
-      </section>
-
-      ${
-        showProfileEditor
-          ? `<section class="dm-card">
-              <div class="dm-card-head"><h3>Profile Curve</h3></div>
-              <div data-profile-editor-slot></div>
-            </section>`
-          : ""
-      }
-
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Cross-Section &amp; Transforms</h3></div>
-        <label class="dm-field">
-          <span>Section shape (Seen from above)</span>
-          <select data-bind="sectionType">
-            <option value="circle">Round (Circle)</option>
-            <option value="polygon">Faceted (Polygon)</option>
-            <option value="superellipse">Rounded Square</option>
-            <option value="wave">Petal (Wave)</option>
-            <option value="star">Star</option>
-            <option value="canelado">Fluted (Canelado)</option>
-            <option value="super">Flower (Superformula)</option>
-            <option value="engrenagem">Teeth (Gear)</option>
-            <option value="gota">Drop (Teardrop)</option>
-            <option value="drawn">Drawn Floor Plan</option>
-          </select>
-        </label>
-        ${renderSectionParamsHtml(part)}
-        ${showFloorPlan ? `<div data-floorplan-editor-slot></div>` : ""}
-        <label class="dm-field">
-          <span>${i18n("Twist")} <strong data-val="twist"></strong></span>
-          <input type="range" min="-360" max="360" step="5" data-bind="twist" />
-        </label>
-        <label class="dm-field">
-          <span>Twist shape</span>
-          <select data-bind="twistForma">
-            <option value="linear">Even</option>
-            <option value="s">S-curve</option>
-            <option value="onda">Back &amp; forth</option>
-          </select>
-        </label>
-        <label class="dm-field">
-          <span>${i18n("Taper")} <strong data-val="taper"></strong></span>
-          <input type="range" min="-0.6" max="0.6" step="0.02" data-bind="taper" />
-        </label>
-        <label class="dm-field">
-          <span>${i18n("Smoothing")} <strong data-val="smoothing"></strong></span>
-          <input type="range" min="0" max="1" step="0.05" data-bind="smoothing" />
-        </label>
-      </section>
-
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Cage Deformer</h3></div>
-        <div data-cage-editor-slot></div>
+        ${
+          part.category !== "painel" && part.category !== "arandela"
+            ? `
+          <label class="dm-field dm-mt-2">
+            <span>Narrow at the top <strong data-val="taper"></strong></span>
+            <input type="range" min="-0.6" max="0.6" step="0.02" data-bind="taper" />
+          </label>
+          <label class="dm-field">
+            <span>${i18n("Twist")} <strong data-val="twist"></strong></span>
+            <input type="range" min="-360" max="360" step="5" data-bind="twist" />
+          </label>
+          <label class="dm-field">
+            <span>Twist shape</span>
+            <select data-bind="twistForma">
+              <option value="linear">Even</option>
+              <option value="s">S-curve</option>
+              <option value="onda">Back &amp; forth</option>
+            </select>
+          </label>
+        `
+            : ""
+        }
       </section>
     `;
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-outline-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        outlineSubTab = btn.dataset.outlineTab === "cima" ? "cima" : "lado";
+        refresh();
+      });
+    });
 
     // Family switcher
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-family-id]").forEach((btn) => {
@@ -976,21 +1131,7 @@ export function createInspector(
       });
     }
 
-    // Mount Cage Deformer Editor
-    const cageSlot = bodyEl.querySelector<HTMLElement>("[data-cage-editor-slot]");
-    if (cageSlot) {
-      cageEditor = createCageEditor(cageSlot, {
-        cage: part.cage,
-        onChange(nextCage, commit) {
-          store.updateActivePart(
-            (p) => {
-              p.cage = nextCage;
-            },
-            { coalesceKey: commit ? undefined : "cage-drag" }
-          );
-        },
-      });
-    }
+    // Cleanly separated: Cage Deformer lives under Appearance
   };
 
   const renderSectionParamsHtml = (part: PieceModel): string => {
@@ -1168,37 +1309,33 @@ export function createInspector(
     if (part.category === "arandela") {
       return `
         <section class="dm-card">
-          <div class="dm-card-head"><h3>Sconce Hardware</h3></div>
-          <label class="dm-field"><span>Style</span>
+          <div class="dm-card-head"><h3>Sconce</h3></div>
+          <label class="dm-field"><span>Type</span>
             <select data-bind="sconceStyle">
-              <option value="open">Open wash</option>
+              <option value="open">Open</option>
               <option value="closed">Closed</option>
             </select>
           </label>
-          <label class="dm-field"><span>Form</span>
+          <label class="dm-field"><span>Shape</span>
             <select data-bind="sconceForm">
-              <option value="concha">Shell (Concha)</option>
               <option value="meiacana">Half-round</option>
-              <option value="bowl">Bowl</option>
               <option value="caixa">Box</option>
               <option value="conica">Conical</option>
-              <option value="cubo">Cube</option>
-              <option value="cilindro">Cylinder</option>
             </select>
           </label>
-          <label class="dm-field"><span>Bulb direction</span>
+          <label class="dm-field"><span>Bulb</span>
             <select data-bind="sconceBulbDir">
               <option value="upright">Upright (Up/Down)</option>
               <option value="front">Front-facing</option>
             </select>
           </label>
-          <label class="dm-field"><span>Socket collar (Ø mm)</span>
+          <label class="dm-field"><span>Socket ring (Ø mm)</span>
             <select data-bind="anelD">
-              <option value="35">Ø35 mm (E14)</option>
-              <option value="43">Ø43 mm (E14)</option>
-              <option value="46">Ø46 mm (E27)</option>
-              <option value="57">Ø57 mm (E27)</option>
-              <option value="60">Ø60 mm (E27)</option>
+              <option value="35">Ø35 (E14)</option>
+              <option value="43">Ø43 (E14)</option>
+              <option value="46">Ø46 (E27)</option>
+              <option value="57">Ø57 (E27)</option>
+              <option value="60">Ø60 (E27)</option>
             </select>
           </label>
         </section>
@@ -1409,24 +1546,49 @@ export function createInspector(
   };
 
   const renderReliefTab = (part: PieceModel) => {
-    const otherParts = store.project.parts.filter((p) => p.id !== part.id);
+    const activeFam =
+      (selectedReliefFamId
+        ? RELIEF_FAMILIES.find((f) => f.id === selectedReliefFamId)
+        : undefined) ?? getReliefFamilyForVariant(part.printTex);
+
     bodyEl.innerHTML = `
       <section class="dm-card">
-        <div class="dm-card-head"><h3>Surface Relief</h3></div>
+        <div class="dm-card-head"><h3>Relief / Surface</h3></div>
+
+        <label class="dm-field"><span>Type</span></label>
         <div class="dm-pill-grid">
-          ${RELIEF_CARDS.map(
-            (r) => `
-            <button type="button" class="dm-chip-btn ${part.printTex === r.id ? "is-active" : ""}" data-relief-id="${r.id}">
-              ${escapeHtml(i18n(r.label))}
+          ${RELIEF_FAMILIES.map(
+            (fam) => `
+            <button type="button" class="dm-chip-btn ${activeFam.id === fam.id ? "is-active" : ""}" data-relief-fam="${fam.id}">
+              ${escapeHtml(i18n(fam.label))}
             </button>
           `
           ).join("")}
         </div>
 
         ${
+          activeFam.variants.length > 1
+            ? `
+          <label class="dm-field dm-mt-2"><span>Variant</span></label>
+          <div class="dm-pill-grid">
+            ${activeFam.variants
+              .map(
+                (v) => `
+              <button type="button" class="dm-chip-btn ${part.printTex === v.id ? "is-active" : ""}" data-relief-id="${v.id}">
+                ${escapeHtml(i18n(v.label))}
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+
+        ${
           part.printTex !== "none"
             ? `
-          <label class="dm-field"><span>${i18n("Count")} <strong data-val="fluteCount"></strong></span><input type="range" min="4" max="72" step="1" data-bind="fluteCount" /></label>
+          <label class="dm-field dm-mt-2"><span>${i18n("Count")} <strong data-val="fluteCount"></strong></span><input type="range" min="4" max="150" step="1" data-bind="fluteCount" /></label>
           <label class="dm-field"><span>${i18n("Depth")} <strong data-val="fluteDepth"></strong></span><input type="range" min="0.2" max="12" step="0.2" data-bind="fluteDepth" /></label>
           <label class="dm-field"><span>${i18n("Direction")}</span>
             <select data-bind="fluteDir">
@@ -1435,43 +1597,62 @@ export function createInspector(
           </label>
           <label class="dm-field"><span>Detail <strong data-val="texDetail"></strong></span><input type="range" min="0.3" max="3" step="0.05" data-bind="texDetail" /></label>
           <label class="dm-field"><span>Threshold <strong data-val="texThreshold"></strong></span><input type="range" min="0.1" max="0.9" step="0.02" data-bind="texThreshold" /></label>
-          <div class="dm-two-col">
-            <label class="dm-field"><span>From <strong data-val="textureFrom"></strong></span><input type="range" min="0" max="0.95" step="0.05" data-bind="textureFrom" /></label>
-            <label class="dm-field"><span>To <strong data-val="textureTo"></strong></span><input type="range" min="0.05" max="1" step="0.05" data-bind="textureTo" /></label>
-          </div>
-          <label class="dm-inline-check"><input type="checkbox" data-bind="texInvert" /><span>Invert relief</span></label>
+          ${
+            part.category === "painel"
+              ? `
+            <div class="dm-card-subhead dm-mt-2"><span>On the wall</span></div>
+            <div class="dm-pill-grid">
+              <button type="button" class="dm-chip-btn ${(part.painelImagem ?? "parede") === "placa" ? "is-active" : ""}" data-painel-img="placa">On each panel</button>
+              <button type="button" class="dm-chip-btn ${(part.painelImagem ?? "parede") === "parede" ? "is-active" : ""}" data-painel-img="parede">Across the wall</button>
+            </div>
+          `
+              : `
+            <div class="dm-two-col dm-mt-2">
+              <label class="dm-field"><span>Start <strong data-val="textureFrom"></strong></span><input type="range" min="0" max="0.95" step="0.05" data-bind="textureFrom" /></label>
+              <label class="dm-field"><span>End <strong data-val="textureTo"></strong></span><input type="range" min="0.05" max="1" step="0.05" data-bind="textureTo" /></label>
+            </div>
+          `
+          }
+          <label class="dm-inline-check dm-mt-2"><input type="checkbox" data-bind="texInvert" /><span>Invert relief</span></label>
         `
-            : ""
+            : `<p class="dm-muted dm-mt-2">Smooth turns off relief. Pick a Type above to sculpt patterned shadows onto the wall.</p>`
         }
 
-        <label class="dm-inline-check dm-mt-2">
-          <input type="checkbox" data-bind="dentroLiso" />
-          <span>${i18n("Smooth Inner Wall")}</span>
-        </label>
-      </section>
-
-      <section class="dm-card">
-        <div class="dm-card-head">
-          <h3>Thin Fillets</h3>
-          <label class="dm-inline-check"><input type="checkbox" data-bind="filete" /><span>On</span></label>
-        </div>
         ${
-          part.filete
-            ? `
-          <label class="dm-field"><span>Direction</span>
-            <select data-bind="fileteDir">
-              ${FLUTE_DIRS.map((d) => `<option value="${d.id}">${d.label}</option>`).join("")}
-            </select>
-          </label>
-          <label class="dm-field"><span>Count <strong data-val="fileteCount"></strong></span><input type="range" min="4" max="48" step="1" data-bind="fileteCount" /></label>
-          <label class="dm-field"><span>Depth <strong data-val="fileteDepth"></strong></span><input type="range" min="0.2" max="5" step="0.1" data-bind="fileteDepth" /></label>
-        `
+          part.category !== "painel"
+            ? `<label class="dm-inline-check dm-mt-2"><input type="checkbox" data-bind="dentroLiso" /><span>Smooth inner wall (solid relief)</span></label>`
             : ""
         }
       </section>
 
+      ${
+        part.category !== "painel"
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head">
+            <h3>Thin Fillets (Ribbed)</h3>
+            <label class="dm-inline-check"><input type="checkbox" data-bind="filete" /><span>On</span></label>
+          </div>
+          ${
+            part.filete
+              ? `
+            <label class="dm-field"><span>Direction</span>
+              <select data-bind="fileteDir">
+                ${FLUTE_DIRS.map((d) => `<option value="${d.id}">${d.label}</option>`).join("")}
+              </select>
+            </label>
+            <label class="dm-field"><span>Count <strong data-val="fileteCount"></strong></span><input type="range" min="4" max="60" step="1" data-bind="fileteCount" /></label>
+            <label class="dm-field"><span>Depth <strong data-val="fileteDepth"></strong></span><input type="range" min="0.2" max="5" step="0.1" data-bind="fileteDepth" /></label>
+          `
+              : ""
+          }
+        </section>
+      `
+          : ""
+      }
+
       <section class="dm-card">
-        <div class="dm-card-head"><h3>Custom Heightmap</h3></div>
+        <div class="dm-card-head"><h3>Custom Image / Heightmap</h3></div>
         <div class="dm-btn-row">
           <button type="button" class="dm-chip-btn" data-action="upload-heightmap">Upload image (.png/.jpg/.svg)</button>
           ${part.heightmapData ? `<button type="button" class="dm-chip-btn dm-chip-danger" data-action="clear-heightmap">Clear</button>` : ""}
@@ -1480,44 +1661,39 @@ export function createInspector(
         ${
           part.heightmapData
             ? `
-          <label class="dm-field"><span>Height scale <strong data-val="heightScale"></strong></span><input type="range" min="-12" max="12" step="0.5" data-bind="heightScale" /></label>
+          <label class="dm-field dm-mt-2"><span>Height scale <strong data-val="heightScale"></strong></span><input type="range" min="-12" max="12" step="0.5" data-bind="heightScale" /></label>
           <div class="dm-two-col">
             <label class="dm-field"><span>Tile U <strong data-val="texTile"></strong></span><input type="range" min="1" max="8" step="1" data-bind="texTile" /></label>
             <label class="dm-field"><span>Tile V <strong data-val="texTileV"></strong></span><input type="range" min="1" max="8" step="1" data-bind="texTileV" /></label>
           </div>
         `
-            : `<p class="dm-muted">No custom heightmap loaded.</p>`
+            : `<p class="dm-muted">Wrap a custom grayscale image or SVG pattern around the surface.</p>`
         }
       </section>
-
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Nozzle-Path Effects</h3></div>
-        <label class="dm-field"><span>Effect</span>
-          <select data-bind="npTex">
-            ${NOZZLE_EFFECTS.map((n) => `<option value="${n.id}">${escapeHtml(n.label)}</option>`).join("")}
-          </select>
-        </label>
-        ${
-          part.npTex !== "none"
-            ? `
-          <label class="dm-field"><span>Depth <strong data-val="npDepth"></strong></span><input type="range" min="0.2" max="6" step="0.1" data-bind="npDepth" /></label>
-          <label class="dm-field"><span>Frequency <strong data-val="npFreq"></strong></span><input type="range" min="4" max="48" step="1" data-bind="npFreq" /></label>
-          <label class="dm-field"><span>Z amplitude <strong data-val="npZ"></strong></span><input type="range" min="0" max="4" step="0.1" data-bind="npZ" /></label>
-          <label class="dm-field"><span>Flow modulation <strong data-val="npFlowMod"></strong></span><input type="range" min="0.4" max="1.6" step="0.05" data-bind="npFlowMod" /></label>
-          <label class="dm-field"><span>Weld boost <strong data-val="npFlowSolda"></strong></span><input type="range" min="0.8" max="2.0" step="0.05" data-bind="npFlowSolda" /></label>
-          <label class="dm-inline-check"><input type="checkbox" data-bind="laceFade" /><span>Fade near base &amp; rim</span></label>
-        `
-            : ""
-        }
-      </section>
-
-      ${renderFeetSocketFitHtml(part, otherParts)}
     `;
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-relief-fam]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fam = RELIEF_FAMILIES.find((f) => f.id === btn.dataset.reliefFam);
+        if (!fam) return;
+        selectedReliefFamId = fam.id;
+        const firstVariant = fam.variants[0]?.id ?? "none";
+        store.updateActivePart({ printTex: firstVariant });
+      });
+    });
 
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-relief-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         store.updateActivePart({
           printTex: btn.dataset.reliefId as ReliefType,
+        });
+      });
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-painel-img]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateActivePart({
+          painelImagem: btn.dataset.painelImg as "placa" | "parede",
         });
       });
     });
@@ -1564,16 +1740,6 @@ export function createInspector(
     bindRange("heightScale", (p) => p.heightScale, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.heightScale = v; });
     bindRange("texTile", (p) => p.texTile, (v) => `${Math.round(v)}×`, (p, v) => { p.texTile = Math.round(v); });
     bindRange("texTileV", (p) => p.texTileV, (v) => `${Math.round(v)}×`, (p, v) => { p.texTileV = Math.round(v); });
-
-    bindSelect("npTex", (p) => p.npTex, (p, v) => { p.npTex = v as NozzleEffectType; });
-    bindRange("npDepth", (p) => p.npDepth, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.npDepth = v; });
-    bindRange("npFreq", (p) => p.npFreq, (v) => String(Math.round(v)), (p, v) => { p.npFreq = Math.round(v); });
-    bindRange("npZ", (p) => p.npZ, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.npZ = v; });
-    bindRange("npFlowMod", (p) => p.npFlowMod, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowMod = v; });
-    bindRange("npFlowSolda", (p) => p.npFlowSolda, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowSolda = v; });
-    bindCheckbox("laceFade", (p) => Boolean(p.laceFade), (p, c) => { p.laceFade = c; });
-
-    bindFeetSocketFit(part);
   };
 
   const renderFeetSocketFitHtml = (part: PieceModel, otherParts: PieceModel[]) => `
@@ -1863,31 +2029,36 @@ export function createInspector(
   const renderMaterialTab = (part: PieceModel) => {
     const activeLight = part.sceneLight ?? "estudio";
     const marcaCount = part.marcaContours?.length ?? 0;
+    const showCage = part.category !== "painel" && part.category !== "arandela";
     bodyEl.innerHTML = `
       <section class="dm-card">
-        <div class="dm-card-head"><h3>${i18n("Material")}</h3></div>
-        <div class="dm-pill-grid">
-          ${MATERIALS.map(
-            (m) => `
-            <button type="button" class="dm-chip-btn ${part.material === m ? "is-active" : ""}" data-material-id="${m}">${m}</button>
-          `
-          ).join("")}
-        </div>
-      </section>
+        <div class="dm-card-head"><h3>Render</h3></div>
 
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Surface Finish</h3></div>
+        <div class="dm-card-subhead"><span>Finish</span></div>
         <div class="dm-pill-grid">
           ${FINISHES.map(
             (f) => `
-            <button type="button" class="dm-chip-btn ${part.finish === f.id ? "is-active" : ""}" data-finish-id="${f.id}">${escapeHtml(f.label)}</button>
+            <button type="button" class="dm-chip-btn dm-swatch-chip ${part.finish === f.id ? "is-active" : ""}" data-finish-id="${f.id}">
+              <span class="dm-chip-orb" style="background:${f.swatch}"></span>
+              <span>${escapeHtml(f.label)}</span>
+            </button>
           `
           ).join("")}
         </div>
-      </section>
 
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Color</h3></div>
+        <div class="dm-card-subhead dm-mt-2"><span>Scene light</span></div>
+        <div class="dm-pill-grid">
+          ${SCENE_LIGHTS.map(
+            (l) => `
+            <button type="button" class="dm-chip-btn dm-swatch-chip ${activeLight === l.id ? "is-active" : ""}" data-scene-light="${l.id}">
+              <span class="dm-chip-orb" style="background:${l.dot}"></span>
+              <span>${escapeHtml(l.label)}</span>
+            </button>
+          `
+          ).join("")}
+        </div>
+
+        <div class="dm-card-subhead dm-mt-2"><span>Color</span></div>
         <div class="dm-swatch-grid">
           ${PALETTE_SWATCHES.map(
             (hex) => `
@@ -1905,46 +2076,41 @@ export function createInspector(
           <span>Custom hex</span>
           <input type="color" value="${escapeHtml(part.color)}" data-color-picker />
         </label>
-      </section>
 
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Scene Light</h3></div>
-        <div class="dm-pill-grid">
-          ${SCENE_LIGHTS.map(
-            (l) => `
-            <button type="button" class="dm-chip-btn ${activeLight === l.id ? "is-active" : ""}" data-scene-light="${l.id}">${escapeHtml(l.label)}</button>
-          `
-          ).join("")}
-        </div>
         <div class="dm-btn-row dm-mt-2">
-          <button type="button" class="dm-btn dm-btn-secondary" data-action="save-photo">Save product photo</button>
+          <button type="button" class="dm-btn dm-btn-secondary" style="width:100%" data-action="save-photo">Save product photo</button>
         </div>
       </section>
 
       <section class="dm-card">
-        <div class="dm-card-head"><h3>My Mark (Bottom Stamp SVG)</h3></div>
-        <p class="dm-muted">${marcaCount > 0 ? `Loaded ${marcaCount} SVG vector path${marcaCount === 1 ? "" : "s"} for bottom relief stamp.` : "Upload your logo SVG to emboss your mark on the base."}</p>
+        <div class="dm-card-head"><h3>My Mark</h3></div>
+        <p class="dm-muted">${marcaCount > 0 ? `Loaded ${marcaCount} SVG vector path${marcaCount === 1 ? "" : "s"} recessed into the bottom.` : "Recessed into the bottom of the piece, on the side opposite the cord hole."}</p>
         <input type="file" accept=".svg,image/svg+xml" data-file-marca hidden />
         <div class="dm-btn-row">
-          <button type="button" class="dm-btn dm-btn-secondary" data-action="upload-marca">Upload .svg</button>
-          ${marcaCount > 0 ? `<button type="button" class="dm-btn dm-btn-ghost" data-action="clear-marca">Clear mark</button>` : ""}
+          <button type="button" class="dm-btn dm-btn-secondary" data-action="upload-marca">Choose SVG</button>
+          ${marcaCount > 0 ? `<button type="button" class="dm-btn dm-btn-ghost" data-action="clear-marca">Remove my mark</button>` : ""}
         </div>
       </section>
-    `;
 
-    bodyEl.querySelectorAll<HTMLButtonElement>("[data-material-id]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        store.updateActivePart(
-          { material: btn.dataset.materialId as MaterialType },
-          { sliceDirty: false }
-        );
-      });
-    });
+      ${
+        showCage
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Cage</h3></div>
+          <div data-cage-editor-slot></div>
+        </section>
+      `
+          : ""
+      }
+    `;
 
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-finish-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        const nextFinish = btn.dataset.finishId as MaterialFinish;
+        const cur = store.getActivePart();
+        const nextColor = convertColorForFinish(cur.finish, nextFinish, cur.color);
         store.updateActivePart(
-          { finish: btn.dataset.finishId as MaterialFinish },
+          { finish: nextFinish, color: nextColor },
           { sliceDirty: false }
         );
       });
@@ -2004,9 +2170,6 @@ export function createInspector(
     liveSyncFns.push(() => {
       const cur = store.getActivePart();
       const light = cur.sceneLight ?? "estudio";
-      bodyEl.querySelectorAll<HTMLButtonElement>("[data-material-id]").forEach((btn) => {
-        btn.classList.toggle("is-active", btn.dataset.materialId === cur.material);
-      });
       bodyEl.querySelectorAll<HTMLButtonElement>("[data-finish-id]").forEach((btn) => {
         btn.classList.toggle("is-active", btn.dataset.finishId === cur.finish);
       });
@@ -2023,6 +2186,22 @@ export function createInspector(
         { coalesceKey: "color-picker", sliceDirty: false }
       );
     });
+
+    // Mount Cage Deformer Editor under Appearance
+    const cageSlot = bodyEl.querySelector<HTMLElement>("[data-cage-editor-slot]");
+    if (cageSlot) {
+      cageEditor = createCageEditor(cageSlot, {
+        cage: part.cage,
+        onChange(nextCage, commit) {
+          store.updateActivePart(
+            (p) => {
+              p.cage = nextCage;
+            },
+            { coalesceKey: commit ? undefined : "cage-drag" }
+          );
+        },
+      });
+    }
   };
 
   const renderGcodeWorkspacePanel = (part: PieceModel) => {
@@ -2031,11 +2210,20 @@ export function createInspector(
     bodyEl.innerHTML = `
       <section class="dm-card">
         <div class="dm-card-head">
-          <h3>Toolpath Effect</h3>
-          <span class="dm-badge-free">16 Unlocked</span>
+          <h3>Effect</h3>
+          <span class="dm-badge-free">All 16 Unlocked</span>
         </div>
+        <div class="dm-card-subhead"><span>Layer alternation</span></div>
         <div class="dm-pill-grid">
-          ${NOZZLE_EFFECTS.map(
+          ${MESH_NOZZLE_EFFECTS.map(
+            (n) => `
+            <button type="button" class="dm-chip-btn ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">${escapeHtml(n.label)}</button>
+          `
+          ).join("")}
+        </div>
+        <div class="dm-card-subhead dm-mt-2"><span>Spiral nozzle-path</span></div>
+        <div class="dm-pill-grid">
+          ${SPIRAL_NOZZLE_EFFECTS.map(
             (n) => `
             <button type="button" class="dm-chip-btn ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">${escapeHtml(n.label)}</button>
           `
@@ -2577,7 +2765,7 @@ export function createInspector(
         shape: i18n("Shape"),
         relief: i18n("Relief"),
         parts: i18n("Parts"),
-        material: i18n("Material"),
+        material: i18n("Appearance"),
         slicer: i18n("Slicer"),
       };
       btn.textContent = labels[tab];

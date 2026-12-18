@@ -166,7 +166,7 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
         fluteDepth: 8,
         twist: 18,
         bottomOpen: true,
-        finish: "fosco",
+        finish: "matte",
         color: "#e9e2d5",
       }),
     ];
@@ -184,7 +184,7 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
         fluteCount: 16,
         fluteDepth: 6.5,
         twist: 48,
-        finish: "fosco",
+        finish: "matte",
         color: "#e9e2d5",
       }),
     ];
@@ -213,7 +213,7 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
   lamp[0].height = 96;
   lamp[0].maxDiameter = 92;
   lamp[0].color = "#262a36";
-  lamp[0].finish = "fosco";
+  lamp[0].finish = "matte";
   if (lamp[1]) {
     lamp[1].height = 152;
     lamp[1].maxDiameter = 150;
@@ -223,7 +223,7 @@ function buildHeroParts(mode: HeroMode): PieceModel[] {
     lamp[1].fluteDepth = 6.5;
     lamp[1].twist = 20;
     lamp[1].color = "#ebe4d8";
-    lamp[1].finish = "fosco";
+    lamp[1].finish = "matte";
   }
   return lamp;
 }
