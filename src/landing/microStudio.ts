@@ -123,6 +123,7 @@ export function initMicroStudio(doc: Document): LandingController {
     dark: true,
     grid: true,
     autoRotate,
+    fov: 26,
   });
 
   if (fallback) {
@@ -254,6 +255,8 @@ export function initMicroStudio(doc: Document): LandingController {
   };
 
   let rebuildRaf = 0;
+  let refineTimer: number | null = null;
+  let didInitialFit = false;
   const sync3dAndLinks = (immediate = false) => {
     const label = RELIEF_LABELS[shadePart.printTex] ?? "Ribbed";
     if (readout) {
@@ -271,23 +274,41 @@ export function initMicroStudio(doc: Document): LandingController {
     renderProfileSvg();
     renderProfileFallbackSvg(fallbackSvg, [shadePart], { toolpath: false });
 
-    const run3d = () => {
-      rebuildRaf = 0;
+    const run3d = (previewOnly: boolean) => {
       if (!viewport.webglAvailable) return;
       mountAssemblyIntoGroup(viewport.partGroup, [basePart, shadePart], {
-        previewOnly: true,
+        previewOnly,
         bulb: true,
       });
-      viewport.fitView();
+      if (!didInitialFit) {
+        didInitialFit = true;
+        viewport.fitView();
+      } else {
+        viewport.renderOnce();
+      }
     };
 
     if (!viewport.webglAvailable) {
       return;
     }
     if (immediate || typeof requestAnimationFrame !== "function") {
-      run3d();
-    } else if (!rebuildRaf) {
-      rebuildRaf = requestAnimationFrame(run3d);
+      run3d(!immediate ? true : false);
+      return;
+    }
+    if (!rebuildRaf) {
+      rebuildRaf = requestAnimationFrame(() => {
+        rebuildRaf = 0;
+        run3d(true);
+      });
+    }
+    if (typeof window !== "undefined") {
+      if (refineTimer !== null) {
+        window.clearTimeout(refineTimer);
+      }
+      refineTimer = window.setTimeout(() => {
+        refineTimer = null;
+        run3d(false);
+      }, 180);
     }
   };
 
@@ -480,6 +501,9 @@ export function initMicroStudio(doc: Document): LandingController {
     dispose() {
       if (rebuildRaf && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(rebuildRaf);
+      }
+      if (refineTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(refineTimer);
       }
       for (const off of listeners) off();
       clearThreeGroup(viewport.partGroup);

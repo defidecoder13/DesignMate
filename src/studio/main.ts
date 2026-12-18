@@ -25,7 +25,10 @@ import {
   updateBulbLight,
 } from "../viewport/previewMesh";
 import { createViewport, type ViewportController } from "../viewport/scene";
-import { buildToolpathVisual } from "../viewport/toolpathView";
+import {
+  buildToolpathVisual,
+  setToolpathMaxLayer,
+} from "../viewport/toolpathView";
 import { createHeader } from "./header";
 import { createInspector } from "./inspector";
 import { openExportModal } from "./modals/exportModal";
@@ -463,9 +466,12 @@ export function createStudioApp(
 
   // Render 3D scene (Geometry or Toolpath)
   let meshMeshes: THREE.Mesh[] = [];
+  let activeToolpathObj: THREE.Object3D | null = null;
+  let activeToolpathKey = "";
   let latestGeomSeq = 0;
   let latestSliceSeq = 0;
   let geomRaf = 0;
+  let refineGeomTimer: number | null = null;
   let sliceDebounceTimer: number | null = null;
   let hasFittedOnce = false;
 
@@ -480,16 +486,29 @@ export function createStudioApp(
 
   const renderToolpathIntoViewport = () => {
     if (!viewport.webglAvailable || !store.lastSlice) return;
+    const active = store.getActivePart();
+    const targetLayer = store.maxLayer || store.lastSlice.totalLayers;
+    const brandColor = active.color || "#5b4bff";
+    const tpKey = `${store.toolpathMode}|${store.toolpathColorBy}|${brandColor}|${store.project.slicer.nozzleMm}|${store.lastSlice.totalLayers}|${store.lastSlice.stats.pointCount}`;
+
+    if (activeToolpathObj && activeToolpathKey === tpKey) {
+      setToolpathMaxLayer(activeToolpathObj, targetLayer);
+      viewport.renderOnce();
+      return;
+    }
+
     clearThreeGroup(viewport.partGroup);
     meshMeshes = [];
-    const active = store.getActivePart();
     const tpObj = buildToolpathVisual(store.lastSlice, {
       mode: store.toolpathMode,
       colorBy: store.toolpathColorBy,
-      maxLayer: store.maxLayer || store.lastSlice.totalLayers,
-      brandColor: active.color || "#5b4bff",
+      maxLayer: targetLayer,
+      brandColor,
       nozzleMm: store.project.slicer.nozzleMm,
+      prebuildAllLayers: true,
     });
+    activeToolpathObj = tpObj;
+    activeToolpathKey = tpKey;
     viewport.partGroup.add(tpObj);
     viewport.renderOnce();
   };
@@ -501,6 +520,9 @@ export function createStudioApp(
       return;
     }
     if (!viewport.webglAvailable) return;
+
+    activeToolpathObj = null;
+    activeToolpathKey = "";
 
     const seq = ++latestGeomSeq;
     const parts = store.project.parts;
@@ -527,10 +549,13 @@ export function createStudioApp(
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const geom = builtGeoms[i];
-      const mat = createPartMaterial(part.finish, part.color);
+      const mat = createPartMaterial(part.finish, part.color, {
+        layerH: store.project.slicer.layerH,
+        fastPreview: previewOnly,
+      });
       const mesh = new THREE.Mesh(geom, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
       mesh.name = `part-${part.id}`;
 
       if (part.category === "mesa" && i > 0) {
@@ -603,11 +628,21 @@ export function createStudioApp(
       void rebuildMeshViewport(false);
       return;
     }
-    if (geomRaf) return;
-    geomRaf = requestAnimationFrame(() => {
-      geomRaf = 0;
-      void rebuildMeshViewport(false);
-    });
+    if (!geomRaf) {
+      geomRaf = requestAnimationFrame(() => {
+        geomRaf = 0;
+        void rebuildMeshViewport(true);
+      });
+    }
+    if (typeof window !== "undefined") {
+      if (refineGeomTimer !== null) {
+        window.clearTimeout(refineGeomTimer);
+      }
+      refineGeomTimer = window.setTimeout(() => {
+        refineGeomTimer = null;
+        void rebuildMeshViewport(false);
+      }, 170);
+    }
   };
 
   const scheduleSlice = () => {
@@ -621,7 +656,7 @@ export function createStudioApp(
     sliceDebounceTimer = window.setTimeout(() => {
       sliceDebounceTimer = null;
       void runSliceForActivePart();
-    }, 110);
+    }, 320);
   };
 
   // Wire toolbar & cut popover & slicer overlay listeners
@@ -858,6 +893,9 @@ export function createStudioApp(
     dispose() {
       if (geomRaf && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(geomRaf);
+      }
+      if (refineGeomTimer !== null && typeof window !== "undefined") {
+        window.clearTimeout(refineGeomTimer);
       }
       if (sliceDebounceTimer !== null && typeof window !== "undefined") {
         window.clearTimeout(sliceDebounceTimer);

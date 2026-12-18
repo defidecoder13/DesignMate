@@ -6,6 +6,8 @@ export interface ViewportOptions {
   dark?: boolean;
   grid?: boolean;
   autoRotate?: boolean;
+  shadows?: boolean;
+  fov?: number;
 }
 
 export interface ViewportController {
@@ -47,17 +49,89 @@ function canCreateWebGLContext(): boolean {
 
 function buildPlateGrid(dark: boolean): THREE.GridHelper {
   const centerColor = dark ? 0x353b54 : 0xbcc3d9;
-  const lineColor = dark ? 0x1c202e : 0xdce1ed;
-  const grid = new THREE.GridHelper(260, 26, centerColor, lineColor);
+  const lineColor = dark ? 0x1b1f2c : 0xdce1ed;
+  const grid = new THREE.GridHelper(320, 32, centerColor, lineColor);
   grid.position.y = -0.05;
   grid.name = "designmate-plate-grid";
+  const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+  for (const m of mats) {
+    m.transparent = true;
+    m.opacity = dark ? 0.55 : 0.72;
+  }
   return grid;
 }
 
+function buildStudioBackdropTexture(dark: boolean): THREE.CanvasTexture | null {
+  if (typeof document === "undefined" || typeof WebGLRenderingContext === "undefined") {
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext("2d");
+  } catch {
+    return null;
+  }
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(128, 122, 10, 128, 128, 160);
+  if (dark) {
+    grad.addColorStop(0, "#1c1c2e");
+    grad.addColorStop(0.55, "#12131c");
+    grad.addColorStop(1, "#0d0e13");
+  } else {
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.6, "#f4f5f9");
+    grad.addColorStop(1, "#e7eaf2");
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildContactShadowTexture(dark: boolean): THREE.CanvasTexture | null {
+  if (typeof document === "undefined" || typeof WebGLRenderingContext === "undefined") {
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext("2d");
+  } catch {
+    return null;
+  }
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  if (dark) {
+    grad.addColorStop(0, "rgba(4, 5, 10, 0.58)");
+    grad.addColorStop(0.55, "rgba(6, 7, 14, 0.24)");
+    grad.addColorStop(1, "rgba(6, 7, 14, 0)");
+  } else {
+    grad.addColorStop(0, "rgba(20, 22, 32, 0.26)");
+    grad.addColorStop(0.55, "rgba(20, 22, 32, 0.10)");
+    grad.addColorStop(1, "rgba(20, 22, 32, 0)");
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Create a shared Three.js studio viewport with PMREM RoomEnvironment lighting,
- * OrbitControls, theme-aware build plate grid, fit-to-view framing, and high-res PNG capture.
- * Falls back gracefully when WebGL is unavailable (e.g. headless jsdom tests).
+ * Create an on-demand, visibility-gated Three.js studio viewport with PMREM RoomEnvironment
+ * lighting, soft radial contact shadow, OrbitControls, theme-aware build plate grid,
+ * architectural telephoto framing, and high-res PNG capture.
  */
 export function createViewport(
   container: HTMLElement,
@@ -66,52 +140,78 @@ export function createViewport(
   let isDark = options.dark ?? true;
   let gridVisible = options.grid ?? true;
   let autoRotateEnabled = options.autoRotate ?? false;
+  const shadowsEnabled = options.shadows ?? false;
   let disposed = false;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(isDark ? DARK_BG : LIGHT_BG);
+  if (gridVisible) {
+    scene.fog = new THREE.Fog(isDark ? DARK_BG : LIGHT_BG, 240, 620);
+  }
 
   const initW = Math.max(1, container.clientWidth || 640);
   const initH = Math.max(1, container.clientHeight || 480);
 
-  const camera = new THREE.PerspectiveCamera(38, initW / initH, 0.5, 4000);
-  camera.position.set(170, 140, 210);
+  // Architectural telephoto FOV (28°) avoids wide-angle distortion
+  const camera = new THREE.PerspectiveCamera(options.fov ?? 28, initW / initH, 0.5, 4000);
+  camera.position.set(220, 165, 270);
   camera.lookAt(0, 45, 0);
 
-  // Studio 3-point lighting rig
-  const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x1e212e, 0.55);
+  // Studio 3-point lighting rig (sculpted key angle to highlight flutes & layer ridges)
+  const hemiLight = new THREE.HemisphereLight(0xf8fafc, isDark ? 0x161824 : 0xdbe0ec, 0.36);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.45);
-  keyLight.position.set(140, 240, 170);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.near = 20;
-  keyLight.shadow.camera.far = 700;
-  keyLight.shadow.camera.left = -160;
-  keyLight.shadow.camera.right = 160;
-  keyLight.shadow.camera.top = 160;
-  keyLight.shadow.camera.bottom = -160;
-  keyLight.shadow.bias = -0.0005;
+  const keyLight = new THREE.DirectionalLight(0xfff6eb, 1.32);
+  keyLight.position.set(-130, 210, 165);
+  if (shadowsEnabled) {
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 20;
+    keyLight.shadow.camera.far = 700;
+    keyLight.shadow.camera.left = -160;
+    keyLight.shadow.camera.right = 160;
+    keyLight.shadow.camera.top = 160;
+    keyLight.shadow.camera.bottom = -160;
+    keyLight.shadow.bias = -0.0005;
+  }
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight(0xc7d2fe, 0.65);
-  fillLight.position.set(-160, 120, -140);
+  const fillLight = new THREE.DirectionalLight(0xc7d2fe, 0.44);
+  fillLight.position.set(170, 95, 110);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.35);
-  rimLight.position.set(0, 90, -190);
+  const rimLight = new THREE.DirectionalLight(0xa5b4fc, 0.62);
+  rimLight.position.set(40, 120, -210);
   scene.add(rimLight);
 
-  // Shadow catcher & build plate grid
+  const hasGpu = canCreateWebGLContext();
+
+  // Soft radial contact shadow disc (always fast, no shadow-map pass required)
+  const contactShadowGeo = new THREE.PlaneGeometry(240, 240);
+  contactShadowGeo.rotateX(-Math.PI * 0.5);
+  let contactShadowTex = hasGpu ? buildContactShadowTexture(isDark) : null;
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    ...(contactShadowTex ? { map: contactShadowTex } : {}),
+    transparent: true,
+    opacity: contactShadowTex ? 1 : 0,
+    depthWrite: false,
+    fog: false,
+  });
+  const contactShadowPlane = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadowPlane.position.y = 0.03;
+  contactShadowPlane.name = "designmate-contact-shadow";
+  scene.add(contactShadowPlane);
+
+  // Optional directional shadow catcher plane (only when shadowsEnabled)
   const shadowGeo = new THREE.PlaneGeometry(360, 360);
   shadowGeo.rotateX(-Math.PI * 0.5);
   const shadowMat = new THREE.ShadowMaterial({
-    opacity: isDark ? 0.28 : 0.12,
+    opacity: isDark ? 0.24 : 0.1,
   });
   const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
   shadowPlane.position.y = -0.02;
-  shadowPlane.receiveShadow = true;
+  shadowPlane.receiveShadow = shadowsEnabled;
+  shadowPlane.visible = shadowsEnabled;
   shadowPlane.name = "designmate-shadow-plane";
   scene.add(shadowPlane);
 
@@ -126,22 +226,63 @@ export function createViewport(
   let renderer: THREE.WebGLRenderer | null = null;
   let controls: OrbitControls | null = null;
   let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  let backdropTex: THREE.CanvasTexture | null = null;
   let webglAvailable = false;
+
+  // On-demand + visibility-gated animation loop state
+  let isVisible = true;
+  let isInteracting = false;
+  let dampingFramesLeft = 0;
+  let rafId = 0;
+
+  const scheduleFrame = () => {
+    if (disposed || !renderer || !isVisible || typeof requestAnimationFrame !== "function") {
+      return;
+    }
+    if (!rafId) {
+      rafId = requestAnimationFrame(tick);
+    }
+  };
+
+  const tick = () => {
+    rafId = 0;
+    if (disposed || !renderer || !isVisible) return;
+
+    const changed = controls ? controls.update() : false;
+    renderer.render(scene, camera);
+
+    if (autoRotateEnabled || isInteracting) {
+      scheduleFrame();
+    } else if (changed || dampingFramesLeft > 0) {
+      if (!changed) {
+        dampingFramesLeft = Math.max(0, dampingFramesLeft - 1);
+      } else {
+        dampingFramesLeft = Math.max(dampingFramesLeft - 1, 8);
+      }
+      scheduleFrame();
+    }
+  };
 
   if (canCreateWebGLContext()) {
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: false,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: "high-performance",
       });
       renderer.localClippingEnabled = true;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 0.96;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.enabled = shadowsEnabled;
+      if (shadowsEnabled) {
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      }
+      // Keep transmission FBO lightweight when full physical transmission is active
+      if ("transmissionResolutionScale" in renderer) {
+        (renderer as THREE.WebGLRenderer & { transmissionResolutionScale: number }).transmissionResolutionScale = 0.35;
+      }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(initW, initH);
       renderer.domElement.style.display = "block";
@@ -161,14 +302,32 @@ export function createViewport(
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
       controls.autoRotate = autoRotateEnabled;
-      controls.autoRotateSpeed = 1.2;
+      controls.autoRotateSpeed = 1.1;
       controls.minDistance = 20;
-      controls.maxDistance = 1200;
+      controls.maxDistance = 1600;
       controls.maxPolarAngle = Math.PI * 0.88;
       controls.target.set(0, 45, 0);
       controls.update();
 
+      controls.addEventListener("start", () => {
+        isInteracting = true;
+        dampingFramesLeft = 45;
+        scheduleFrame();
+      });
+      controls.addEventListener("change", () => {
+        scheduleFrame();
+      });
+      controls.addEventListener("end", () => {
+        isInteracting = false;
+        dampingFramesLeft = 45;
+        scheduleFrame();
+      });
+
       webglAvailable = true;
+      backdropTex = buildStudioBackdropTexture(isDark);
+      if (backdropTex) {
+        scene.background = backdropTex;
+      }
     } catch {
       renderer?.dispose();
       renderer = null;
@@ -184,6 +343,9 @@ export function createViewport(
     if (disposed || !renderer) return;
     controls?.update();
     renderer.render(scene, camera);
+    if (autoRotateEnabled && isVisible) {
+      scheduleFrame();
+    }
   };
 
   const resize = () => {
@@ -203,7 +365,7 @@ export function createViewport(
     const box = new THREE.Box3().setFromObject(target);
     if (box.isEmpty()) {
       const fallbackTarget = new THREE.Vector3(0, 45, 0);
-      camera.position.set(170, 140, 210);
+      camera.position.set(220, 165, 270);
       camera.lookAt(fallbackTarget);
       if (controls) {
         controls.target.copy(fallbackTarget);
@@ -217,18 +379,28 @@ export function createViewport(
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z, 10);
     const fovRad = THREE.MathUtils.degToRad(camera.fov);
-    const dist = ((maxDim * 0.62) / Math.tan(fovRad * 0.5)) * 1.32;
+    const dist = ((maxDim * 0.56) / Math.tan(fovRad * 0.5)) * 1.24;
 
-    const dir = new THREE.Vector3(0.62, 0.44, 0.78).normalize();
+    const dir = new THREE.Vector3(0.56, 0.38, 0.82).normalize();
     camera.position.copy(center).addScaledVector(dir, dist);
     camera.near = Math.max(0.2, dist * 0.01);
     camera.far = Math.max(2000, dist * 16);
     camera.lookAt(center);
     camera.updateProjectionMatrix();
 
+    // Scale soft contact shadow disc cleanly beneath the object's footprint
+    const footprint = Math.max(size.x, size.z, 30) * 1.75;
+    contactShadowPlane.scale.set(footprint / 240, 1, footprint / 240);
+    contactShadowPlane.position.set(center.x, 0.03, center.z);
+
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = Math.max(120, dist * 0.9);
+      scene.fog.far = Math.max(360, dist * 2.1);
+    }
+
     if (controls) {
       controls.target.copy(center);
-      controls.maxDistance = Math.max(1200, dist * 5);
+      controls.maxDistance = Math.max(1600, dist * 5);
       controls.update();
     }
     renderOnce();
@@ -239,13 +411,40 @@ export function createViewport(
     if (controls) {
       controls.autoRotate = enabled;
     }
+    if (enabled && isVisible) {
+      scheduleFrame();
+    }
   };
 
   const setTheme = (dark: boolean) => {
     isDark = dark;
-    scene.background = new THREE.Color(dark ? DARK_BG : LIGHT_BG);
-    shadowMat.opacity = dark ? 0.28 : 0.12;
-    hemiLight.groundColor.setHex(dark ? 0x1e212e : 0xdbe0ec);
+    const bgHex = dark ? DARK_BG : LIGHT_BG;
+    if (webglAvailable) {
+      const nextBackdrop = buildStudioBackdropTexture(dark);
+      if (nextBackdrop) {
+        backdropTex?.dispose();
+        backdropTex = nextBackdrop;
+        scene.background = nextBackdrop;
+      } else {
+        scene.background = new THREE.Color(bgHex);
+      }
+    } else {
+      scene.background = new THREE.Color(bgHex);
+    }
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.setHex(bgHex);
+    }
+    shadowMat.opacity = dark ? 0.24 : 0.1;
+    hemiLight.groundColor.setHex(dark ? 0x161824 : 0xdbe0ec);
+
+    const newContactTex = webglAvailable ? buildContactShadowTexture(dark) : null;
+    if (newContactTex) {
+      contactShadowTex?.dispose();
+      contactShadowTex = newContactTex;
+      contactShadowMat.map = newContactTex;
+      contactShadowMat.opacity = 1;
+      contactShadowMat.needsUpdate = true;
+    }
 
     scene.remove(gridHelper);
     gridHelper.geometry.dispose();
@@ -263,6 +462,7 @@ export function createViewport(
   const setGrid = (visible: boolean) => {
     gridVisible = visible;
     gridHelper.visible = visible;
+    scene.fog = visible ? new THREE.Fog(isDark ? DARK_BG : LIGHT_BG, 240, 620) : null;
     renderOnce();
   };
 
@@ -272,8 +472,10 @@ export function createViewport(
     }
     const clampedScale = Math.max(1, Math.min(4, Number.isFinite(scale) ? scale : 2));
     const prevPixelRatio = renderer.getPixelRatio();
-    const w = Math.max(1, container.clientWidth || renderer.domElement.width || 640);
-    const h = Math.max(1, container.clientHeight || renderer.domElement.height || 480);
+    const sizeVec = new THREE.Vector2();
+    renderer.getSize(sizeVec);
+    const w = Math.max(1, container.clientWidth || sizeVec.x || 640);
+    const h = Math.max(1, container.clientHeight || sizeVec.y || 480);
 
     try {
       renderer.setPixelRatio(1);
@@ -288,15 +490,30 @@ export function createViewport(
     }
   };
 
-  let rafId = 0;
-  if (renderer && typeof requestAnimationFrame === "function") {
-    const tick = () => {
-      if (disposed) return;
-      rafId = requestAnimationFrame(tick);
-      controls?.update();
-      renderer?.render(scene, camera);
-    };
-    rafId = requestAnimationFrame(tick);
+  // Visibility-gated RAF via IntersectionObserver so off-screen canvases consume 0% GPU
+  let intersectionObserver: IntersectionObserver | null = null;
+  if (renderer && typeof IntersectionObserver !== "undefined") {
+    intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        isVisible = entry.isIntersecting;
+        if (isVisible) {
+          renderOnce();
+        } else if (rafId && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    intersectionObserver.observe(container);
+  }
+
+  if (renderer && autoRotateEnabled) {
+    scheduleFrame();
+  } else if (renderer) {
+    renderOnce();
   }
 
   let resizeObserver: ResizeObserver | null = null;
@@ -314,13 +531,19 @@ export function createViewport(
     disposed = true;
     if (rafId && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(rafId);
+      rafId = 0;
     }
+    intersectionObserver?.disconnect();
     resizeObserver?.disconnect();
     if (typeof window !== "undefined") {
       window.removeEventListener("resize", onWindowResize);
     }
 
     controls?.dispose();
+    contactShadowGeo.dispose();
+    contactShadowMat.dispose();
+    contactShadowTex?.dispose();
+    backdropTex?.dispose();
     shadowGeo.dispose();
     shadowMat.dispose();
     gridHelper.geometry.dispose();

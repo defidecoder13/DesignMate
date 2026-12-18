@@ -122,10 +122,12 @@ export function mountAssemblyIntoGroup(
     const built = buildPieceGeometry(part, {
       previewOnly: options.previewOnly ?? true,
     });
-    const mat = createPartMaterial(part.finish, part.color);
+    const mat = createPartMaterial(part.finish, part.color, {
+      fastPreview: options.previewOnly ?? true,
+    });
     const mesh = new THREE.Mesh(built.geometry, mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
 
     if (part.category === "mesa" && i > 0) {
       mesh.position.y = Math.max(0, yCursor - 10);
@@ -249,8 +251,9 @@ export function initHero3d(doc: Document): LandingController {
 
   const viewport: ViewportController = createViewport(container, {
     dark: true,
-    grid: true,
+    grid: false,
     autoRotate: true,
+    fov: 26,
   });
 
   if (fallback) {

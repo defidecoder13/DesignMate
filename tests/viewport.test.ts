@@ -11,7 +11,10 @@ import {
   updateBulbLight,
 } from "../src/viewport/previewMesh";
 import { createViewport } from "../src/viewport/scene";
-import { buildToolpathVisual } from "../src/viewport/toolpathView";
+import {
+  buildToolpathVisual,
+  setToolpathMaxLayer,
+} from "../src/viewport/toolpathView";
 
 function makeSyntheticSlice(): SliceResult {
   const layer0: ToolpathLayer = {
@@ -525,5 +528,46 @@ describe("scene.ts — Viewport Controller (jsdom-safe)", () => {
 
     vp.dispose();
     container.remove();
+  });
+
+  it("setToolpathMaxLayer scrubs bead and line drawRange in O(1) without rebuilding geometry", () => {
+    const slice = makeSyntheticSlice();
+    for (const mode of ["line", "bead"] as const) {
+      const visual = buildToolpathVisual(slice, {
+        mode,
+        colorBy: "brand",
+        maxLayer: slice.totalLayers,
+        brandColor: "#6c5ce7",
+        nozzleMm: 0.4,
+      });
+      const child = visual.children[0] as THREE.Mesh | THREE.LineSegments;
+      expect(Array.isArray(visual.userData.layerDrawCounts)).toBe(true);
+      expect(visual.userData.layerDrawCounts.length).toBe(slice.totalLayers);
+
+      const fullCount = child.geometry.drawRange.count;
+      expect(setToolpathMaxLayer(visual, 1)).toBe(true);
+      const layer1Count = child.geometry.drawRange.count;
+      expect(layer1Count).toBeGreaterThan(0);
+      expect(layer1Count).toBeLessThan(fullCount);
+      expect(visual.userData.renderedLayers).toBe(1);
+
+      expect(setToolpathMaxLayer(visual, slice.totalLayers)).toBe(true);
+      expect(child.geometry.drawRange.count).toBe(fullCount);
+    }
+  });
+
+  it("createPartMaterial attaches layer-line surface shader and supports fastPreview on translucido", () => {
+    const ceramic = createPartMaterial("ceramica", "#e8dfd5", {
+      layerH: 0.25,
+      showLayerLines: true,
+    });
+    expect(typeof ceramic.customProgramCacheKey).toBe("function");
+    expect(ceramic.customProgramCacheKey()).toContain("dm-print");
+
+    const fastTrans = createPartMaterial("translucido", "#f1e6d2", {
+      fastPreview: true,
+    }) as THREE.MeshPhysicalMaterial;
+    expect(fastTrans.transmission).toBe(0);
+    expect(fastTrans.sheen).toBeGreaterThan(0.4);
   });
 });

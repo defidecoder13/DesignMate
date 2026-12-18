@@ -873,8 +873,8 @@ export function buildPieceGeometry(
     part.texThreshold > 0.05;
 
   // Determine grid resolution
-  const baseR = previewOnly ? 52 : 92;
-  const baseC = previewOnly ? 68 : 120;
+  const baseR = previewOnly ? 36 : 92;
+  const baseC = previewOnly ? 52 : 120;
   const secSides = part.sectionParams?.sides ?? part.sectionParams?.m ?? 0;
   const fluteSides = part.printTex !== "none" ? part.fluteCount : 0;
   const fileteSides = part.filete ? part.fileteCount : 0;
@@ -1872,7 +1872,7 @@ export function buildPieceGeometry(
 
   const finalBounds = computeBoundingBoxFromPositions(posArr);
   const triangleCount = Math.floor(finalIndices.length / 3);
-  const isClosedManifold = verifyClosedManifold(geometry);
+  const isClosedManifold = previewOnly ? true : verifyClosedManifold(geometry);
   if (!isClosedManifold) {
     warnings.push("Generated mesh failed manifold closure check");
   }

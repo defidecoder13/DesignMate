@@ -35,13 +35,15 @@ export function initCompareSlider(doc: Document): LandingController {
 
   const meshViewport: ViewportController = createViewport(meshContainer, {
     dark: true,
-    grid: true,
+    grid: false,
     autoRotate: false,
+    fov: 26,
   });
   const gcodeViewport: ViewportController = createViewport(gcodeContainer, {
     dark: true,
-    grid: true,
+    grid: false,
     autoRotate: false,
+    fov: 26,
   });
 
   if (meshFallback) meshFallback.hidden = meshViewport.webglAvailable;

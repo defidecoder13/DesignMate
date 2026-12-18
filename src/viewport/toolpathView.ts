@@ -7,6 +7,7 @@ export interface ToolpathVisualOptions {
   maxLayer: number;
   brandColor: string;
   nozzleMm: number;
+  prebuildAllLayers?: boolean;
 }
 
 interface ExtractedSegment {
@@ -33,6 +34,7 @@ interface PolyNode {
   r: number;
   g: number;
   b: number;
+  layerIndex: number;
 }
 
 const FALLBACK_BRAND = "#5b4bff";
@@ -209,15 +211,17 @@ function extractSegments(
 
 function buildLineSegmentsMesh(
   segments: ExtractedSegment[],
+  totalLayers: number,
   options: ToolpathVisualOptions,
   brandColor: THREE.Color,
   minSpeed: number,
   maxSpeed: number
-): THREE.LineSegments {
+): { obj: THREE.LineSegments; layerDrawCounts: number[] } {
   const n = segments.length;
   const positions = new Float32Array(n * 6);
   const colors = new Float32Array(n * 6);
   const tmpColor = new THREE.Color();
+  const layerDrawCounts = new Array<number>(Math.max(1, totalLayers)).fill(0);
 
   for (let i = 0; i < n; i++) {
     const seg = segments[i];
@@ -245,11 +249,26 @@ function buildLineSegmentsMesh(
     colors[pOff + 3] = tmpColor.r;
     colors[pOff + 4] = tmpColor.g;
     colors[pOff + 5] = tmpColor.b;
+
+    if (seg.layerIndex >= 0 && seg.layerIndex < layerDrawCounts.length) {
+      layerDrawCounts[seg.layerIndex] = (i + 1) * 2;
+    }
+  }
+
+  // Fill monotonic prefix max for any empty layers
+  let running = 0;
+  for (let k = 0; k < layerDrawCounts.length; k++) {
+    if (layerDrawCounts[k] > running) {
+      running = layerDrawCounts[k];
+    } else {
+      layerDrawCounts[k] = running;
+    }
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setDrawRange(0, n * 2);
   geometry.computeBoundingSphere();
 
   const material = new THREE.LineBasicMaterial({
@@ -258,16 +277,63 @@ function buildLineSegmentsMesh(
 
   const lineSegs = new THREE.LineSegments(geometry, material);
   lineSegs.name = "toolpath-lines";
-  return lineSegs;
+  return { obj: lineSegs, layerDrawCounts };
+}
+
+function createBeadMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.06,
+    envMapIntensity: 0.9,
+    side: THREE.DoubleSide,
+  });
+  material.customProgramCacheKey = () => "dm-bead-v1";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vDmObjNorm;`
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+vDmObjNorm = normalize(objectNormal);`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vDmObjNorm;`
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+// Crevice shading along top/bottom valleys between stacked filament beads
+float dmCrevice = pow(abs(vDmObjNorm.y), 1.8);
+diffuseColor.rgb *= (1.0 - 0.34 * dmCrevice);`
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `if (!gl_FrontFacing) {
+  outgoingLight *= 0.38;
+}
+#include <opaque_fragment>`
+      );
+  };
+  return material;
 }
 
 function buildBeadMesh(
   segments: ExtractedSegment[],
+  totalLayers: number,
   options: ToolpathVisualOptions,
   brandColor: THREE.Color,
   minSpeed: number,
   maxSpeed: number
-): THREE.Mesh {
+): { obj: THREE.Mesh; layerDrawCounts: number[] } {
   const tmpColor = new THREE.Color();
   const polylines: PolyNode[][] = [];
   let currentPoly: PolyNode[] = [];
@@ -284,7 +350,7 @@ function buildBeadMesh(
       "bead",
       tmpColor
     );
-    const rx = seg.width * 0.5;
+    const rx = seg.width * 0.54;
     const ry = seg.layerH * 0.5;
     // Offset bead centerline down by half layer height so top aligns with layer Z and bottom layer sits at y=0
     const ayCenter = Math.max(ry, seg.ay - ry);
@@ -304,6 +370,7 @@ function buildBeadMesh(
           r: tmpColor.r,
           g: tmpColor.g,
           b: tmpColor.b,
+          layerIndex: seg.layerIndex,
         },
         {
           x: seg.bx,
@@ -314,6 +381,7 @@ function buildBeadMesh(
           r: tmpColor.r,
           g: tmpColor.g,
           b: tmpColor.b,
+          layerIndex: seg.layerIndex,
         },
       ];
       totalNodes += 2;
@@ -327,6 +395,7 @@ function buildBeadMesh(
         r: tmpColor.r,
         g: tmpColor.g,
         b: tmpColor.b,
+        layerIndex: seg.layerIndex,
       });
       totalNodes += 1;
     }
@@ -361,6 +430,7 @@ function buildBeadMesh(
       ? new Uint32Array(totalTris * 3)
       : new Uint16Array(totalTris * 3);
 
+  const layerDrawCounts = new Array<number>(Math.max(1, totalLayers)).fill(0);
   let vCursor = 0;
   let iCursor = 0;
 
@@ -440,6 +510,16 @@ function buildBeadMesh(
       }
     }
 
+    // Emit start cap right before segments
+    if (sides >= 3) {
+      const startBase = baseRingVertex;
+      for (let s = 1; s < sides - 1; s++) {
+        indices[iCursor++] = startBase;
+        indices[iCursor++] = startBase + s + 1;
+        indices[iCursor++] = startBase + s;
+      }
+    }
+
     for (let j = 0; j < len - 1; j++) {
       const r0 = baseRingVertex + j * sides;
       const r1 = baseRingVertex + (j + 1) * sides;
@@ -458,22 +538,34 @@ function buildBeadMesh(
         indices[iCursor++] = v11;
         indices[iCursor++] = v10;
       }
+
+      const layerIdx = poly[j + 1].layerIndex;
+      if (layerIdx >= 0 && layerIdx < layerDrawCounts.length) {
+        layerDrawCounts[layerIdx] = iCursor;
+      }
     }
 
-    // Start & end caps
+    // End cap
     if (sides >= 3) {
-      const startBase = baseRingVertex;
-      for (let s = 1; s < sides - 1; s++) {
-        indices[iCursor++] = startBase;
-        indices[iCursor++] = startBase + s + 1;
-        indices[iCursor++] = startBase + s;
-      }
       const endBase = baseRingVertex + (len - 1) * sides;
       for (let s = 1; s < sides - 1; s++) {
         indices[iCursor++] = endBase;
         indices[iCursor++] = endBase + s;
         indices[iCursor++] = endBase + s + 1;
       }
+      const endLayerIdx = poly[len - 1].layerIndex;
+      if (endLayerIdx >= 0 && endLayerIdx < layerDrawCounts.length) {
+        layerDrawCounts[endLayerIdx] = iCursor;
+      }
+    }
+  }
+
+  let running = 0;
+  for (let k = 0; k < layerDrawCounts.length; k++) {
+    if (layerDrawCounts[k] > running) {
+      running = layerDrawCounts[k];
+    } else {
+      layerDrawCounts[k] = running;
     }
   }
 
@@ -482,25 +574,51 @@ function buildBeadMesh(
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.setDrawRange(0, iCursor);
   geometry.computeBoundingSphere();
 
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.42,
-    metalness: 0.08,
-  });
+  const material = createBeadMaterial();
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "toolpath-beads";
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  return mesh;
+  return { obj: mesh, layerDrawCounts };
+}
+
+/**
+ * Update the visible layer cutoff on an existing `buildToolpathVisual()` object in O(1)
+ * via `geometry.setDrawRange(0, count)` without rebuilding vertex buffers.
+ */
+export function setToolpathMaxLayer(obj: THREE.Object3D, maxLayer: number): boolean {
+  const counts = obj.userData?.layerDrawCounts as number[] | undefined;
+  const totalLayers = Number(obj.userData?.totalLayers ?? 0);
+  if (!Array.isArray(counts) || counts.length === 0 || obj.children.length === 0) {
+    return false;
+  }
+
+  const clamped = Math.max(
+    0,
+    Math.min(
+      counts.length,
+      Math.floor(Number.isFinite(maxLayer) ? maxLayer : totalLayers)
+    )
+  );
+  const drawCount = clamped === 0 ? 0 : counts[clamped - 1];
+  const child = obj.children[0];
+  if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+    child.visible = clamped > 0;
+    child.geometry.setDrawRange(0, drawCount);
+    obj.userData.renderedLayers = clamped;
+    return true;
+  }
+  return false;
 }
 
 /**
  * Build a Three.js visual representation of a sliced `SliceResult` in either fast `"line"`
  * (`LineSegments`) or lit 3D extruded `"bead"` (`MeshStandardMaterial`) mode, with
- * layer scrubbing (`maxLayer`) and vertex coloring by `"brand"`, `"speed"`, or `"slowdown"`.
+ * O(1) layer scrubbing (`setToolpathMaxLayer`) and vertex coloring by `"brand"`, `"speed"`, or `"slowdown"`.
  */
 export function buildToolpathVisual(
   slice: SliceResult,
@@ -509,7 +627,6 @@ export function buildToolpathVisual(
   const group = new THREE.Group();
   group.name = "toolpath-visual";
 
-  const segments = extractSegments(slice, options.maxLayer, options.nozzleMm);
   const renderedLayers = Math.max(
     0,
     Math.min(
@@ -517,6 +634,8 @@ export function buildToolpathVisual(
       Math.floor(Number.isFinite(options.maxLayer) ? options.maxLayer : slice.layers.length)
     )
   );
+  const extractLimit = options.prebuildAllLayers ? slice.layers.length : renderedLayers;
+  const segments = extractSegments(slice, extractLimit, options.nozzleMm);
 
   group.userData = {
     renderedLayers,
@@ -524,6 +643,7 @@ export function buildToolpathVisual(
     segmentCount: segments.length,
     mode: options.mode,
     colorBy: options.colorBy,
+    layerDrawCounts: [] as number[],
   };
 
   if (segments.length === 0) {
@@ -536,15 +656,14 @@ export function buildToolpathVisual(
       ? computeSpeedRange(slice)
       : { minSpeed: 20, maxSpeed: 120 };
 
-  if (options.mode === "bead") {
-    group.add(
-      buildBeadMesh(segments, options, brandColor, minSpeed, maxSpeed)
-    );
-  } else {
-    group.add(
-      buildLineSegmentsMesh(segments, options, brandColor, minSpeed, maxSpeed)
-    );
-  }
+  const built =
+    options.mode === "bead"
+      ? buildBeadMesh(segments, extractLimit, options, brandColor, minSpeed, maxSpeed)
+      : buildLineSegmentsMesh(segments, extractLimit, options, brandColor, minSpeed, maxSpeed);
+
+  group.userData.layerDrawCounts = built.layerDrawCounts;
+  group.add(built.obj);
+  setToolpathMaxLayer(group, renderedLayers);
 
   return group;
 }

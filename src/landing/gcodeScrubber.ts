@@ -2,7 +2,10 @@ import { createDefaultPart } from "../engine/presets";
 import { createDefaultSlicerConfig } from "../slicer/printers";
 import { slicePartToToolpath } from "../slicer/toolpath";
 import { createViewport, type ViewportController } from "../viewport/scene";
-import { buildToolpathVisual } from "../viewport/toolpathView";
+import {
+  buildToolpathVisual,
+  setToolpathMaxLayer,
+} from "../viewport/toolpathView";
 import {
   clearThreeGroup,
   renderProfileFallbackSvg,
@@ -33,8 +36,9 @@ export function initGcodeScrubber(doc: Document): LandingController {
 
   const viewport: ViewportController = createViewport(container, {
     dark: true,
-    grid: true,
+    grid: false,
     autoRotate: true,
+    fov: 26,
   });
 
   if (fallback) {
@@ -78,25 +82,35 @@ export function initGcodeScrubber(doc: Document): LandingController {
   let didInitialFit = false;
   let rafId = 0;
   let pendingLayer = totalLayers;
+  let toolpathObj: ReturnType<typeof buildToolpathVisual> | null = null;
+
+  const ensureToolpathBuilt = () => {
+    if (toolpathObj || !viewport.webglAvailable) return;
+    clearThreeGroup(viewport.partGroup);
+    toolpathObj = buildToolpathVisual(slice, {
+      mode: "bead",
+      colorBy: "brand",
+      maxLayer: pendingLayer,
+      brandColor: "#8b7dff",
+      nozzleMm: cfg.nozzleMm,
+      prebuildAllLayers: true,
+    });
+    viewport.partGroup.add(toolpathObj);
+    if (!didInitialFit) {
+      didInitialFit = true;
+      viewport.fitView();
+    }
+  };
 
   const rebuild = () => {
     rafId = 0;
     if (!viewport.webglAvailable) return;
-    clearThreeGroup(viewport.partGroup);
-    const visual = buildToolpathVisual(slice, {
-      mode: "bead",
-      colorBy: "brand",
-      maxLayer: pendingLayer,
-      brandColor: "#6c5ce7",
-      nozzleMm: cfg.nozzleMm,
-    });
-    viewport.partGroup.add(visual);
-    if (!didInitialFit) {
-      didInitialFit = true;
-      viewport.fitView();
+    if (!toolpathObj) {
+      ensureToolpathBuilt();
     } else {
-      viewport.renderOnce();
+      setToolpathMaxLayer(toolpathObj, pendingLayer);
     }
+    viewport.renderOnce();
   };
 
   const renderLayer = (layerCount: number) => {

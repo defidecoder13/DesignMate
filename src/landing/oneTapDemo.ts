@@ -43,8 +43,9 @@ export function initOneTapDemo(doc: Document): LandingController {
 
   const viewport: ViewportController = createViewport(container, {
     dark: true,
-    grid: true,
+    grid: false,
     autoRotate: true,
+    fov: 26,
   });
 
   if (fallback) {
