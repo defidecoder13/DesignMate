@@ -114,6 +114,80 @@ function assertWatertightManifold(geometry: THREE.BufferGeometry): void {
   expect(badEdges).toBe(0);
 }
 
+function computeSignedVolume(geometry: THREE.BufferGeometry): number {
+  const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const idx = geometry.getIndex();
+  const triCount = idx ? idx.count / 3 : pos.count / 3;
+  let vol6 = 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    const x0 = pos.getX(i0);
+    const y0 = pos.getY(i0);
+    const z0 = pos.getZ(i0);
+    const x1 = pos.getX(i1);
+    const y1 = pos.getY(i1);
+    const z1 = pos.getZ(i1);
+    const x2 = pos.getX(i2);
+    const y2 = pos.getY(i2);
+    const z2 = pos.getZ(i2);
+    vol6 +=
+      x0 * (y1 * z2 - z1 * y2) -
+      y0 * (x1 * z2 - z1 * x2) +
+      z0 * (x1 * y2 - y1 * x2);
+  }
+  return vol6 / 6;
+}
+
+function countConnectedMeshComponents(geometry: THREE.BufferGeometry): number {
+  const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const idx = geometry.getIndex();
+  const triCount = idx ? idx.count / 3 : pos.count / 3;
+  if (triCount === 0) return 0;
+
+  const vertMap = new Map<string, number>();
+  const vertIds = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 100)},${Math.round(pos.getY(i) * 100)},${Math.round(pos.getZ(i) * 100)}`;
+    let id = vertMap.get(key);
+    if (id === undefined) {
+      id = vertMap.size;
+      vertMap.set(key, id);
+    }
+    vertIds[i] = id;
+  }
+
+  const adj: number[][] = Array.from({ length: vertMap.size }, () => []);
+  for (let t = 0; t < triCount; t++) {
+    const a = vertIds[idx ? idx.getX(t * 3) : t * 3];
+    const b = vertIds[idx ? idx.getX(t * 3 + 1) : t * 3 + 1];
+    const c = vertIds[idx ? idx.getX(t * 3 + 2) : t * 3 + 2];
+    adj[a].push(b, c);
+    adj[b].push(a, c);
+    adj[c].push(a, b);
+  }
+
+  const visited = new Uint8Array(vertMap.size);
+  let components = 0;
+  for (let start = 0; start < vertMap.size; start++) {
+    if (visited[start] || adj[start].length === 0) continue;
+    components++;
+    const stack = [start];
+    visited[start] = 1;
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      for (const v of adj[u]) {
+        if (!visited[v]) {
+          visited[v] = 1;
+          stack.push(v);
+        }
+      }
+    }
+  }
+  return components;
+}
+
 function vertexDistanceSignature(geometry: THREE.BufferGeometry): Float32Array {
   const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
   return new Float32Array(pos.array as ArrayLike<number>);
@@ -290,7 +364,62 @@ describe("buildPieceGeometry core manifold & dimensions", () => {
       const bounds = getGeometryBounds(built.geometry);
       expect(bounds.minY).toBeCloseTo(0, 2);
       expect(bounds.maxY).toBeCloseTo(part.height, 1);
+      expect(computeSignedVolume(built.geometry)).toBeGreaterThan(0);
       assertWatertightManifold(built.geometry);
+    }
+  });
+
+  it("feet variants keep monotonic outer rings, outward foot-skirt normals, and zero downward wall folds", () => {
+    for (const feet of ["three", "four", "ring"] as const) {
+      const part = createDefaultPart({
+        presetId: "cilindro",
+        height: 180,
+        maxDiameter: 110,
+        wallThickness: 2.0,
+        floorThickness: 2.4,
+        feet,
+        feetHeight: 6,
+      });
+      const built = buildPieceGeometry(part);
+      expect(built.isClosedManifold).toBe(true);
+      expect(computeSignedVolume(built.geometry)).toBeGreaterThan(0);
+
+      const pos = built.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const idx = built.geometry.getIndex()!;
+      const triCount = idx.count / 3;
+      const outerR = part.maxDiameter * 0.5;
+
+      // Every outer wall triangle on the foot zone (all 3 vertices near outerR) must point outward radially
+      let invertedOuterSkirtTris = 0;
+      let outerSkirtTriCount = 0;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx.getX(t * 3);
+        const i1 = idx.getX(t * 3 + 1);
+        const i2 = idx.getX(t * 3 + 2);
+        const x0 = pos.getX(i0), y0 = pos.getY(i0), z0 = pos.getZ(i0);
+        const x1 = pos.getX(i1), y1 = pos.getY(i1), z1 = pos.getZ(i1);
+        const x2 = pos.getX(i2), y2 = pos.getY(i2), z2 = pos.getZ(i2);
+        const r0 = Math.hypot(x0, z0);
+        const r1 = Math.hypot(x1, z1);
+        const r2 = Math.hypot(x2, z2);
+        const maxTriY = Math.max(y0, y1, y2);
+
+        if (maxTriY <= 14 && r0 > outerR - 0.5 && r1 > outerR - 0.5 && r2 > outerR - 0.5) {
+          outerSkirtTriCount++;
+          const e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+          const e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+          const nx = e1y * e2z - e1z * e2y;
+          const nz = e1x * e2y - e1y * e2x;
+          const cx = (x0 + x1 + x2) / 3;
+          const cz = (z0 + z1 + z2) / 3;
+          if (nx * cx + nz * cz <= 0) {
+            invertedOuterSkirtTris++;
+          }
+        }
+      }
+
+      expect(outerSkirtTriCount).toBeGreaterThan(20);
+      expect(invertedOuterSkirtTris).toBe(0);
     }
   });
 
@@ -503,6 +632,42 @@ describe("surface reliefs, fillets, open diamonds, heightmaps, and dentroLiso", 
     expect(medium.boundingBox.depth).toBeCloseTo(part.maxDiameter, 0);
     assertWatertightManifold(medium.geometry);
     assertWatertightManifold(coarse.geometry);
+
+    // Extreme detailDeviationMm on perforating Voronoi must still stay connected as 1 manifold shell
+    const voronoiPart = createDefaultPart({
+      printTex: "voronoi",
+      fluteCount: 24,
+      texThreshold: 0.55,
+    });
+    const voronoiFull = buildPieceGeometry(voronoiPart, { detailDeviationMm: 0 });
+    const voronoiExtreme = buildPieceGeometry(voronoiPart, { detailDeviationMm: 5.0 });
+    expect(voronoiExtreme.triangleCount).toBeLessThan(voronoiFull.triangleCount);
+    expect(voronoiExtreme.isClosedManifold).toBe(true);
+    expect(countConnectedMeshComponents(voronoiExtreme.geometry)).toBe(1);
+  });
+
+  it("computeEffectiveWallMm aligns filete clamping and negative heightScale behavior with buildPieceGeometry", () => {
+    const overFilete = createDefaultPart({
+      dentroLiso: true,
+      wallThickness: 2.0,
+      filete: true,
+      fileteDepth: 40,
+    });
+    // fileteDepth is clamped at 20 mm identically in evalFileteDisplacement and computeEffectiveWallMm
+    expect(computeEffectiveWallMm(overFilete)).toBeCloseTo(22.0, 4);
+
+    const negHeightmap = createDefaultPart({
+      dentroLiso: true,
+      wallThickness: 2.0,
+      heightmapData: {
+        width: 4,
+        height: 4,
+        data: new Array(16).fill(255),
+      },
+      heightScale: -8,
+    });
+    // Negative heightScale clamps hmDisp to 0 under dentroLiso in both functions
+    expect(computeEffectiveWallMm(negHeightmap)).toBeCloseTo(2.0, 4);
   });
 });
 

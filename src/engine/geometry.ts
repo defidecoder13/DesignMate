@@ -30,6 +30,18 @@ function hash2b(ix: number, iy: number): number {
   return n - Math.floor(n);
 }
 
+function clampFluteDepth(raw: number): number {
+  return clamp(Number.isFinite(raw) ? raw : 2.5, 0, 25);
+}
+
+function clampFileteDepth(raw: number): number {
+  return clamp(Number.isFinite(raw) ? raw : 1.0, 0, 20);
+}
+
+function clampHeightScale(raw: number): number {
+  return clamp(Number.isFinite(raw) ? raw : 3.0, -25, 25);
+}
+
 /**
  * Compute effective wall thickness in mm, accounting for `dentroLiso` smooth inner wall
  * where outward surface relief adds structural thickness above the smooth inner core.
@@ -45,16 +57,11 @@ export function computeEffectiveWallMm(part: PieceModel): number {
     return baseWall;
   }
 
-  const texAdd =
-    part.printTex !== "none"
-      ? clamp(Number.isFinite(part.fluteDepth) ? part.fluteDepth : 0, 0, 25)
-      : 0;
-  const fileteAdd = part.filete
-    ? clamp(Number.isFinite(part.fileteDepth) ? part.fileteDepth : 0, 0, 25)
-    : 0;
+  const texAdd = part.printTex !== "none" ? clampFluteDepth(part.fluteDepth) : 0;
+  const fileteAdd = part.filete ? clampFileteDepth(part.fileteDepth) : 0;
   const hmAdd =
     part.heightmapData && part.heightmapData.data.length > 0
-      ? clamp(Number.isFinite(part.heightScale) ? Math.abs(part.heightScale) : 0, 0, 25)
+      ? Math.max(0, clampHeightScale(part.heightScale))
       : 0;
 
   return baseWall + texAdd + fileteAdd + hmAdd;
@@ -262,7 +269,7 @@ function evalPrintTexNormalized(
 
 function evalFileteDisplacement(part: PieceModel, theta: number, t: number): number {
   if (!part.filete) return 0;
-  const depth = clamp(Number.isFinite(part.fileteDepth) ? part.fileteDepth : 1.0, 0, 20);
+  const depth = clampFileteDepth(part.fileteDepth);
   if (depth <= 0) return 0;
   const count = Math.max(1, Number.isFinite(part.fileteCount) ? part.fileteCount : 12);
   const phase = computeDirectionalPhase(part.fileteDir, count, 1, theta, t);
@@ -843,6 +850,26 @@ export function buildPieceGeometry(
       : 0
   );
 
+  const voronoiNu = Math.max(
+    4,
+    Math.round(Number.isFinite(part.fluteCount) ? part.fluteCount : 16)
+  );
+  const detail = clamp(Number.isFinite(part.texDetail) ? part.texDetail : 1, 0.25, 4);
+  const voronoiNv = Math.max(
+    3,
+    Math.round(voronoiNu * 0.5 * (height / Math.max(20, maxDiameter)) * detail)
+  );
+  const voronoiCutoff = clamp(
+    1 - (Number.isFinite(part.texThreshold) ? part.texThreshold : 0.5),
+    0.12,
+    0.88
+  );
+  const perforatingVoronoi =
+    part.printTex === "voronoi" &&
+    !part.dentroLiso &&
+    !part.selfWatering &&
+    part.texThreshold > 0.05;
+
   // Determine grid resolution
   const baseR = previewOnly ? 52 : 92;
   const baseC = previewOnly ? 68 : 120;
@@ -855,6 +882,9 @@ export function buildPieceGeometry(
       ? 1 / (1 + detailDeviationMm * 1.1)
       : 1;
 
+  const minCols = perforatingVoronoi ? Math.min(240, voronoiNu * 3) : 24;
+  const minRows = perforatingVoronoi ? Math.min(180, Math.max(24, voronoiNv * 3)) : 24;
+
   const cols = clamp(
     Math.round(
       Math.max(
@@ -865,7 +895,7 @@ export function buildPieceGeometry(
         hmCols
       ) * devScale
     ),
-    24,
+    minCols,
     240
   );
 
@@ -880,7 +910,7 @@ export function buildPieceGeometry(
         part.filete && part.fileteDir === "horizontal" ? fileteSides * 4 : 0
       ) * devScale
     ),
-    24,
+    minRows,
     180
   );
 
@@ -970,6 +1000,13 @@ export function buildPieceGeometry(
   let iFloor = 0;
   if (!part.bottomOpen) {
     iFloor = snapOrInsertT(yFloor / height, 1, Math.max(1, rows - 2));
+    // Keep outer wall rings [1 .. iFloor] strictly monotonic above feetH for arched feet
+    if (hasFeet && (part.feet === "three" || part.feet === "four") && iFloor > 1) {
+      for (let i = 1; i < iFloor; i++) {
+        const yInterp = feetH + (i / iFloor) * (yFloor - feetH);
+        tList[i] = yInterp / height;
+      }
+    }
   }
   let iCeil = rows;
   if (hasTopCollar) {
@@ -987,38 +1024,10 @@ export function buildPieceGeometry(
   ) * DEG_TO_RAD;
   const draftSlope = Math.tan(tiltRad);
 
-  const voronoiNu = Math.max(
-    4,
-    Math.round(Number.isFinite(part.fluteCount) ? part.fluteCount : 16)
-  );
-  const detail = clamp(Number.isFinite(part.texDetail) ? part.texDetail : 1, 0.25, 4);
-  const voronoiNv = Math.max(
-    3,
-    Math.round(voronoiNu * 0.5 * (height / Math.max(20, maxDiameter)) * detail)
-  );
-  const voronoiCutoff = clamp(
-    1 - (Number.isFinite(part.texThreshold) ? part.texThreshold : 0.5),
-    0.12,
-    0.88
-  );
-  const perforatingVoronoi =
-    part.printTex === "voronoi" &&
-    !part.dentroLiso &&
-    !part.selfWatering &&
-    part.texThreshold > 0.05;
-
   const hm = part.heightmapData;
   const hmScaleFactor = hm && hm.data.length > 0 ? computeHeightmapScale(hm) : 0;
-  const hmHeightScale = clamp(
-    Number.isFinite(part.heightScale) ? part.heightScale : 3.0,
-    -25,
-    25
-  );
-  const fluteDepth = clamp(
-    Number.isFinite(part.fluteDepth) ? part.fluteDepth : 2.5,
-    0,
-    25
-  );
+  const hmHeightScale = clampHeightScale(part.heightScale);
+  const fluteDepth = clampFluteDepth(part.fluteDepth);
 
   // Compute profile slope factor per ring so slanted walls maintain physical wall thickness
   const profRadiiMm = new Float64Array(totalRings);
@@ -1144,11 +1153,9 @@ export function buildPieceGeometry(
           const pad = smoothstep(0.15, 0.45, Math.cos(4 * theta));
           yOuter = (1 - pad) * feetH;
         } else {
-          // "ring" foot: outer perimeter stays on y = 0
+          // "ring" foot: outer perimeter stays on y = 0; underside recesses inside 0.72 * r_out
           yOuter = 0;
         }
-      } else if (hasFeet && i === 1 && yBase < feetH) {
-        yOuter = feetH;
       }
 
       outerGrid[i][j] = transformPoint(rOut, theta, yOuter);
@@ -1165,6 +1172,9 @@ export function buildPieceGeometry(
   if (perforatingVoronoi) {
     openMask = Array.from({ length: totalRings - 1 }, () =>
       new Array<boolean>(cols).fill(false)
+    );
+    const interiorScores = Array.from({ length: totalRings - 1 }, () =>
+      new Float32Array(cols)
     );
     const startPerforationRing = Math.max(iFloor + 1, 2);
     const endPerforationRing = Math.min(iCeil - 2, totalRings - 4);
@@ -1188,7 +1198,102 @@ export function buildPieceGeometry(
           voronoiNv,
           part.fluteDir
         );
+        interiorScores[i][j] = sample.cellInterior;
         if (sample.cellInterior > voronoiCutoff) {
+          openMask[i][j] = true;
+        }
+      }
+
+      // Guarantee every perforated row retains solid vertical struts so the shell cannot sever
+      let solidCount = 0;
+      for (let j = 0; j < cols; j++) {
+        if (!openMask[i][j]) solidCount++;
+      }
+      const minSolidPerRow = Math.min(cols, Math.max(3, Math.ceil(voronoiNu * 0.5)));
+      if (solidCount < minSolidPerRow) {
+        const order = Array.from({ length: cols }, (_, j) => j).sort(
+          (a, b) => interiorScores[i][a] - interiorScores[i][b]
+        );
+        for (const j of order) {
+          if (openMask[i][j]) {
+            openMask[i][j] = false;
+            solidCount++;
+            if (solidCount >= minSolidPerRow) break;
+          }
+        }
+      }
+    }
+
+    // Ensure 4-connected solid path reaches from bottom (row 0) to top (row totalRings - 2)
+    // and remove any unattached floating solid specks inside perforated windows
+    const totalGridRows = totalRings - 1;
+    const bfsSolidFromBottom = (): Uint8Array => {
+      const visited = new Uint8Array(totalGridRows * cols);
+      const queue: number[] = [];
+      for (let j = 0; j < cols; j++) {
+        if (!openMask![0][j]) {
+          visited[j] = 1;
+          queue.push(j);
+        }
+      }
+      let head = 0;
+      while (head < queue.length) {
+        const idx = queue[head++];
+        const r = Math.floor(idx / cols);
+        const c = idx % cols;
+        const neighbors: [number, number][] = [
+          [r - 1, c],
+          [r + 1, c],
+          [r, (c - 1 + cols) % cols],
+          [r, (c + 1) % cols],
+        ];
+        for (const [nr, nc] of neighbors) {
+          if (nr < 0 || nr >= totalGridRows) continue;
+          if (openMask![nr][nc]) continue;
+          const nIdx = nr * cols + nc;
+          if (!visited[nIdx]) {
+            visited[nIdx] = 1;
+            queue.push(nIdx);
+          }
+        }
+      }
+      return visited;
+    };
+
+    let reachable = bfsSolidFromBottom();
+    // If top row isn't reachable, restore vertical bridge struts at lowest interiorScores
+    const topRowBase = (totalGridRows - 1) * cols;
+    let topReachable = false;
+    for (let j = 0; j < cols; j++) {
+      if (reachable[topRowBase + j]) {
+        topReachable = true;
+        break;
+      }
+    }
+    if (!topReachable) {
+      let bestCol = 0;
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (let j = 0; j < cols; j++) {
+        let sum = 0;
+        for (let i = startPerforationRing; i <= endPerforationRing; i++) {
+          sum += interiorScores[i][j];
+        }
+        if (sum < bestScore) {
+          bestScore = sum;
+          bestCol = j;
+        }
+      }
+      for (let i = startPerforationRing; i <= endPerforationRing; i++) {
+        openMask[i][bestCol] = false;
+      }
+      reachable = bfsSolidFromBottom();
+    }
+
+    // Open any isolated floating solid islands not connected to the main shell
+    for (let i = startPerforationRing; i <= endPerforationRing; i++) {
+      const rowBase = i * cols;
+      for (let j = 0; j < cols; j++) {
+        if (!openMask[i][j] && !reachable[rowBase + j]) {
           openMask[i][j] = true;
         }
       }
@@ -1708,8 +1813,34 @@ export function buildPieceGeometry(
     }
   }
 
+  // Prune unreferenced vertices when openMask skipped Voronoi window quads
+  let finalPositions = mesh.positions;
+  let finalIndices = mesh.indices;
+  if (openMask) {
+    const oldVertCount = Math.floor(mesh.positions.length / 3);
+    const remap = new Int32Array(oldVertCount).fill(-1);
+    const compactPos: number[] = [];
+    const compactIdx: number[] = new Array(mesh.indices.length);
+    for (let k = 0; k < mesh.indices.length; k++) {
+      const oldV = mesh.indices[k];
+      let newV = remap[oldV];
+      if (newV === -1) {
+        newV = Math.floor(compactPos.length / 3);
+        remap[oldV] = newV;
+        compactPos.push(
+          mesh.positions[oldV * 3],
+          mesh.positions[oldV * 3 + 1],
+          mesh.positions[oldV * 3 + 2]
+        );
+      }
+      compactIdx[k] = newV;
+    }
+    finalPositions = compactPos;
+    finalIndices = compactIdx;
+  }
+
   // Flip upside down cleanly via rigid 180° X rotation + Y shift when `part.flipped`
-  const posArr = new Float32Array(mesh.positions);
+  const posArr = new Float32Array(finalPositions);
   if (part.flipped) {
     const bPre = computeBoundingBoxFromPositions(posArr);
     for (let i = 0; i < posArr.length; i += 3) {
@@ -1728,8 +1859,8 @@ export function buildPieceGeometry(
 
   const indexArray =
     posArr.length / 3 > 65535
-      ? new Uint32Array(mesh.indices)
-      : new Uint16Array(mesh.indices);
+      ? new Uint32Array(finalIndices)
+      : new Uint16Array(finalIndices);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
@@ -1738,7 +1869,7 @@ export function buildPieceGeometry(
   geometry.computeBoundingBox();
 
   const finalBounds = computeBoundingBoxFromPositions(posArr);
-  const triangleCount = Math.floor(mesh.indices.length / 3);
+  const triangleCount = Math.floor(finalIndices.length / 3);
   const isClosedManifold = verifyClosedManifold(geometry);
   if (!isClosedManifold) {
     warnings.push("Generated mesh failed manifold closure check");
