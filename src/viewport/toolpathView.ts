@@ -322,7 +322,10 @@ void main() {
 
   const lineSegs = new THREE.LineSegments(geometry, material);
   lineSegs.name = "toolpath-lines";
-  return { obj: lineSegs, layerDrawCounts };
+  return {
+    obj: lineSegs,
+    layerDrawCounts,
+  };
 }
 
 function createBeadMaterial(): THREE.MeshStandardMaterial {
@@ -706,9 +709,59 @@ export function buildToolpathVisual(
       ? buildBeadMesh(segments, extractLimit, options, brandColor, minSpeed, maxSpeed)
       : buildLineSegmentsMesh(segments, extractLimit, options, brandColor, minSpeed, maxSpeed);
 
+  // Expose nozzle simulation progress helper: reveals fractional segment fraction across the built buffer
+  group.userData.segmentEndpoints = new Float32Array(segments.length * 3);
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const base = i * 3;
+    group.userData.segmentEndpoints[base] = seg.bx;
+    group.userData.segmentEndpoints[base + 1] = seg.by;
+    group.userData.segmentEndpoints[base + 2] = seg.bz;
+  }
+
   group.userData.layerDrawCounts = built.layerDrawCounts;
   group.add(built.obj);
   setToolpathMaxLayer(group, renderedLayers);
 
   return group;
+}
+
+/**
+ * Reveal a normalized `[0..1]` fraction of the sliced nozzle path and return
+ * the active world-space nozzle coordinate `(x, y, z)` for animated simulation.
+ */
+export function setToolpathSimProgress(
+  obj: THREE.Object3D,
+  progress01: number
+): { x: number; y: number; z: number } | null {
+  const counts = obj.userData?.layerDrawCounts as number[] | undefined;
+  const endpoints = obj.userData?.segmentEndpoints as Float32Array | undefined;
+  const segCount = Number(obj.userData?.segmentCount ?? 0);
+  if (!Array.isArray(counts) || counts.length === 0 || obj.children.length === 0) {
+    return null;
+  }
+
+  const p = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 1));
+  const child = obj.children[0];
+  const totalDraw = counts[counts.length - 1] ?? 0;
+
+  if (child instanceof THREE.LineSegments) {
+    const pairs = Math.max(0, Math.round((totalDraw * p) / 2));
+    child.visible = pairs > 0;
+    child.geometry.setDrawRange(0, pairs * 2);
+  } else if (child instanceof THREE.Mesh) {
+    const tris = Math.max(0, Math.floor((totalDraw * p) / 3) * 3);
+    child.visible = tris > 0;
+    child.geometry.setDrawRange(0, tris);
+  }
+
+  if (endpoints && segCount > 0) {
+    const segIdx = Math.min(segCount - 1, Math.max(0, Math.floor(p * (segCount - 1))));
+    return {
+      x: endpoints[segIdx * 3],
+      y: endpoints[segIdx * 3 + 1],
+      z: endpoints[segIdx * 3 + 2],
+    };
+  }
+  return null;
 }

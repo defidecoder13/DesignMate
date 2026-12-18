@@ -16,6 +16,7 @@ const NAV_ITEMS: Array<{ view: StudioView; label: string; icon: string }> = [
   { view: "library", label: "Library", icon: "▤" },
   { view: "notes", label: "Print Notes", icon: "✎" },
   { view: "help", label: "Help", icon: "?" },
+  { view: "settings", label: "Settings", icon: "⚙" },
 ];
 
 export function createRail(
@@ -117,11 +118,30 @@ export function createRail(
       const isSelected = part.id === store.project.activePartId;
       btn.classList.toggle("is-active", isSelected);
       btn.setAttribute("aria-pressed", String(isSelected));
-      btn.title = `${part.name} · ${part.role}`;
+      const roleLabels: Record<string, string> = {
+        vaso: "Vase",
+        base: "Base",
+        cupula: "Shade",
+        difusor: "Diffuser",
+        canopy: "Canopy",
+        arandela: "Sconce",
+        tray: "Tray",
+        plate: "Plate",
+        painel: "Wall Panel",
+        clipe: "Wall Clip",
+        tampa: "Sand Plug",
+        tubo: "LED Tube",
+        juncao: "Joint",
+        bastao: "LED Rod",
+        acessorio: "Accessory",
+        imported: "STL Mesh",
+      };
+      const roleLabel = i18n(roleLabels[part.role] ?? part.role);
+      btn.title = `${part.name} · ${roleLabel}`;
       btn.dataset.partId = part.id;
       btn.innerHTML = `
         <span class="dm-part-pill-name">${escapeHtml(part.name)}</span>
-        <span class="dm-part-pill-role">${escapeHtml(part.role)}</span>
+        <span class="dm-part-pill-role">${escapeHtml(roleLabel)}</span>
       `;
       pillsEl.appendChild(btn);
     }

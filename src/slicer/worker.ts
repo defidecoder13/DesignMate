@@ -6,6 +6,10 @@ import {
   buildPendantCeilingRose,
   buildSconceWallHardware,
 } from "../engine/kit";
+import {
+  buildWallClipGeometry,
+  buildWallPanelGeometry,
+} from "../engine/painel";
 import type {
   BuiltGeometry,
   FilamentProfile,
@@ -104,12 +108,18 @@ export type WorkerResponse =
   | ExportArtifactSuccessResponse
   | WorkerErrorResponse;
 
-function buildPartGeometryForWorker(
+export function buildPartBuiltGeometry(
   part: PieceModel,
   options?: { detailDeviationMm?: number; previewOnly?: boolean }
 ): BuiltGeometry {
   if (part.stlImport) {
     return buildPieceGeometry(part, options);
+  }
+  if (part.role === "clipe") {
+    return buildWallClipGeometry(part);
+  }
+  if (part.category === "painel" || part.role === "painel") {
+    return buildWallPanelGeometry(part, options);
   }
   if (part.category === "acessorio") {
     return buildAccessoryGeometry(part);
@@ -196,7 +206,7 @@ function addTransferable(set: Set<ArrayBuffer>, buf: ArrayBufferLike | undefined
 function handleBuildGeometry(
   req: BuildGeometryRequest
 ): { response: WorkerResponse; transfer: Transferable[] } {
-  const built = buildPartGeometryForWorker(req.part, req.options);
+  const built = buildPartBuiltGeometry(req.part, req.options);
   try {
     const pos = toOwnedFloat32Array(built.geometry.getAttribute("position")) ?? new Float32Array(0);
     const norm = toOwnedFloat32Array(built.geometry.getAttribute("normal"));
@@ -303,7 +313,7 @@ function handleExportArtifact(
 
   if (req.format === "stl") {
     const builts = partEntries.map((entry) =>
-      buildPartGeometryForWorker(entry.part, geomOpts)
+      buildPartBuiltGeometry(entry.part, geomOpts)
     );
     const geoms = builts.map((b) => b.geometry);
     const targetGeom = mergeGeometriesForStl(geoms);
@@ -328,7 +338,7 @@ function handleExportArtifact(
   if (req.format === "3mf") {
     const builts = partEntries.map((entry) => ({
       name: entry.name,
-      built: buildPartGeometryForWorker(entry.part, geomOpts),
+      built: buildPartBuiltGeometry(entry.part, geomOpts),
     }));
     const platePrinter =
       req.printer ??
@@ -388,7 +398,7 @@ function handleExportArtifact(
     };
   }
 
-  const built = buildPartGeometryForWorker(primaryPart, geomOpts);
+  const built = buildPartBuiltGeometry(primaryPart, geomOpts);
   try {
     const bytes = exportGcode3mf(
       slice,

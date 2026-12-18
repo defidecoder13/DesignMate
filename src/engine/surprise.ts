@@ -21,6 +21,8 @@ const ALL_FAMILIES: readonly PieceFamily[] = [
   "acessorio",
   "arandela",
   "modular",
+  "painel",
+  "chao",
 ];
 
 const FAMILY_DEFAULT_ROLE: Record<PieceFamily, PartRole> = {
@@ -30,6 +32,8 @@ const FAMILY_DEFAULT_ROLE: Record<PieceFamily, PartRole> = {
   acessorio: "acessorio",
   arandela: "arandela",
   modular: "modulo",
+  painel: "painel",
+  chao: "cupula",
 };
 
 const ALL_SECTIONS: readonly SectionType[] = [
@@ -210,6 +214,12 @@ function buildSectionParams(
       };
     case "drawn":
       return {};
+    case "polygon":
+      return { sides: randInt(rand, 5, 10) };
+    case "engrenagem":
+      return { sides: randInt(rand, 8, 20), amp: roundTo(randRange(rand, 0.08, 0.22), 2) };
+    case "gota":
+      return { amp: roundTo(randRange(rand, 0.16, 0.4), 2) };
   }
 }
 

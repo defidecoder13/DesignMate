@@ -1520,11 +1520,17 @@ function evalNozzleEffect(
   const npFlowMod = clamp(Number.isFinite(part.npFlowMod) ? part.npFlowMod : 1.0, 0.3, 2.5);
   const npFlowSolda = clamp(Number.isFinite(part.npFlowSolda) ? part.npFlowSolda : 1.25, 1.0, 3.0);
 
+  const distorcao = clamp(Number.isFinite(part.npDistorcao) ? part.npDistorcao! : 0.45, 0, 1.5);
+  const driftRad = ((Number.isFinite(part.npDrift) ? part.npDrift! : 0) * Math.PI) / 180;
+  const fadeMul = part.laceFade ? Math.sin(clamp(zBase / Math.max(20, part.height || 160), 0, 1) * Math.PI) : 1;
+  const safeEnv = env * fadeMul;
+  const uDrifted = (((u + (zBase / Math.max(20, part.height || 160)) * (driftRad / TWO_PI)) % 1) + 1) % 1;
+
   switch (part.npTex) {
     case "onda": {
       const ampZ = Math.min(npZ, layerH * 5);
       const phase = turnIdx * TWO_PI * npOffset;
-      const dz = env * ampZ * Math.sin(freq * TWO_PI * u + phase);
+      const dz = safeEnv * ampZ * Math.sin(freq * TWO_PI * uDrifted + phase);
       const flowScale = 1 + 0.12 * (npFlowMod - 1);
       return { dr: 0, dz, flowScale, extrude: true };
     }
@@ -1532,20 +1538,17 @@ function evalNozzleEffect(
     case "tricot": {
       const cellIdx = Math.floor(zBase / Math.max(layerH, npVCell * 0.5));
       const phase = (cellIdx % 2 === 0 ? 0 : Math.PI) * (npOffset > 0.1 ? 1 : 0) + turnIdx * Math.PI * (npOffset === 0.5 ? 1 : 0);
-      // Alternating layer phase ensures odd/even layers invert crests & cross at junctions
       const layerAltPhase = (turnIdx % 2) * TWO_PI * npOffset;
-      const totalPhase = freq * TWO_PI * u + (npOffset > 0 ? layerAltPhase : phase);
+      const totalPhase = freq * TWO_PI * uDrifted + (npOffset > 0 ? layerAltPhase : phase);
 
       const uFrac = (((totalPhase / TWO_PI) % 1) + 1) % 1;
-      // Sine-aligned triangle wave: 0 at 0/0.5, +1 at 0.25, -1 at 0.75
       const uShift = (uFrac + 0.25) % 1;
       const tri = 1 - 4 * Math.abs(uShift - 0.5);
       const sinW = Math.sin(totalPhase);
       const wave = (1 - npShape) * tri + npShape * sinW;
 
-      const dr = env * npDepth * wave;
+      const dr = safeEnv * npDepth * wave;
       const absWave = Math.abs(wave);
-      // Weld junction boost near zero crossings; tip thinning at wave peaks
       const junctionWeight = 1 - smoothstep(0.0, 0.32, absWave);
       const tipWeight = smoothstep(0.6, 1.0, absWave);
       let flowScale = 1.0;
@@ -1558,10 +1561,10 @@ function evalNozzleEffect(
     }
 
     case "cordao": {
-      const phase = freq * TWO_PI * u + turnIdx * TWO_PI * 0.25 * npOffset;
+      const phase = freq * TWO_PI * uDrifted + turnIdx * TWO_PI * 0.25 * npOffset;
       const swell = 0.5 + 0.5 * Math.cos(phase);
-      const dr = env * npDepth * 0.55 * (swell - 0.25);
-      const dz = env * Math.min(layerH * 0.45, npZ * 0.35) * Math.sin(phase);
+      const dr = safeEnv * npDepth * 0.55 * (swell - 0.25);
+      const dz = safeEnv * Math.min(layerH * 0.45, npZ * 0.35) * Math.sin(phase);
       const baseCordFlow = Math.max(1.22, 1.2 * npFlowMod);
       const flowScale = clamp(
         baseCordFlow + 0.48 * swell * clamp(npDepth / 1.4, 0.4, 1.6),
@@ -1572,30 +1575,104 @@ function evalNozzleEffect(
     }
 
     case "grao": {
-      const cellU = Math.floor(u * freq * 2);
+      const cellU = Math.floor(uDrifted * freq * 2);
       const h1 = hash2Deterministic(turnIdx + 17, cellU + 31);
       const h2 = hash2Alt(turnIdx + 53, cellU + 79);
-      const dr = env * (h1 - 0.5) * 2 * (npDepth * 0.85);
-      const dz = env * (h2 - 0.5) * Math.min(layerH * 0.65, npZ * 0.55);
+      const dr = safeEnv * (h1 - 0.5) * 2 * (npDepth * 0.85);
+      const dz = safeEnv * (h2 - 0.5) * Math.min(layerH * 0.65, npZ * 0.55);
       const flowScale = clamp(npFlowMod * (0.82 + 0.52 * h1), 0.45, 2.2);
       return { dr, dz, flowScale, extrude: true };
     }
 
     case "furo": {
       const vFrac = ((zBase / npVCell) % 1 + 1) % 1;
-      const vArch = Math.sin(vFrac * Math.PI); // 0 at horizontal bridge bands, 1 mid-cell
+      const vArch = Math.sin(vFrac * Math.PI);
       const cellRow = Math.floor(zBase / npVCell);
-      const uPhase = freq * TWO_PI * u + (cellRow % 2) * Math.PI * (npOffset * 2);
+      const uPhase = freq * TWO_PI * uDrifted + (cellRow % 2) * Math.PI * (npOffset * 2);
       const lat = Math.cos(uPhase);
 
-      const isOpenWindow = env > 0.6 && vArch > 0.35 && lat < -0.15;
+      const isOpenWindow = safeEnv > 0.6 && vArch > 0.35 && lat < -0.15;
       if (isOpenWindow) {
         return { dr: 0, dz: 0, flowScale: 0, extrude: false };
       }
-      const dr = env * npDepth * 0.5 * lat * vArch;
+      const dr = safeEnv * npDepth * 0.5 * lat * vArch;
       const isWeldZone = vArch <= 0.38 || Math.abs(lat) < 0.35;
       const flowScale = isWeldZone ? npFlowSolda : clamp(npFlowMod, 0.5, 2.0);
       return { dr, dz: 0, flowScale, extrude: true };
+    }
+
+    case "tecido": {
+      // Alternating layer warp & weft weave
+      const phase = freq * TWO_PI * uDrifted + (turnIdx % 2) * Math.PI;
+      const dr = safeEnv * npDepth * 0.65 * Math.sin(phase);
+      const dz = safeEnv * Math.min(layerH * 0.4, npZ * 0.25) * Math.cos(phase);
+      return { dr, dz, flowScale: clamp(npFlowMod, 0.7, 1.5), extrude: true };
+    }
+
+    case "espinhos": {
+      // Sharp radial spokes around the perimeter
+      const uFrac = (((freq * uDrifted + turnIdx * 0.1 * npOffset) % 1) + 1) % 1;
+      const spike = Math.pow(Math.max(0, 1 - Math.abs(uFrac - 0.5) * 3.5), 2);
+      const dr = safeEnv * npDepth * 1.15 * spike;
+      return { dr, dz: 0, flowScale: spike > 0.4 ? npFlowMod : 1, extrude: true };
+    }
+
+    case "torcido": {
+      const helical = freq * TWO_PI * (uDrifted + turnIdx * 0.04);
+      const dr = safeEnv * npDepth * 0.75 * Math.sin(helical);
+      return { dr, dz: 0, flowScale: 1, extrude: true };
+    }
+
+    case "facetado": {
+      const stepU = (Math.floor(uDrifted * freq) + 0.5) / freq;
+      const d = (uDrifted - stepU) * freq;
+      const dr = safeEnv * npDepth * 0.5 * (1 - 2 * Math.abs(d));
+      return { dr, dz: 0, flowScale: 1, extrude: true };
+    }
+
+    case "mesh": {
+      const vFrac = ((zBase / npVCell) % 1 + 1) % 1;
+      const bridge = vFrac < 0.25 || vFrac > 0.75;
+      const dr = bridge ? 0 : safeEnv * npDepth * 0.65 * Math.sign(Math.sin(freq * TWO_PI * uDrifted + (Math.floor(zBase / npVCell) % 2) * Math.PI));
+      return { dr, dz: 0, flowScale: bridge ? npFlowSolda : npFlowMod, extrude: true };
+    }
+
+    case "coil": {
+      // Helical spring-coil extrusion (100% unlocked free in DesignMate)
+      const phase = freq * TWO_PI * uDrifted + turnIdx * TWO_PI * npOffset;
+      const coilWave = Math.sin(phase);
+      const dr = safeEnv * npDepth * 0.85 * coilWave;
+      const dz = safeEnv * Math.min(layerH * 0.8, npZ * 0.55) * Math.cos(phase);
+      return { dr, dz, flowScale: 1 + 0.25 * (coilWave > 0 ? npFlowSolda - 1 : npFlowMod - 1), extrude: true };
+    }
+
+    case "columns": {
+      const uFrac = (((freq * uDrifted) % 1) + 1) % 1;
+      const vArch = Math.sin(((zBase / npVCell) % 1 + 1) % 1 * Math.PI);
+      const ridge = uFrac < 0.35 ? 1 : -0.35 * vArch;
+      const dr = safeEnv * npDepth * 0.75 * ridge;
+      return { dr, dz: 0, flowScale: uFrac < 0.35 ? npFlowSolda : 1, extrude: true };
+    }
+
+    case "pontos": {
+      const uFrac = (((freq * uDrifted + (turnIdx % 2) * 0.5) % 1) + 1) % 1;
+      const isStitch = uFrac < 0.55;
+      const dr = isStitch ? safeEnv * npDepth * 0.6 : -safeEnv * 0.15;
+      return { dr, dz: 0, flowScale: isStitch ? clamp(npFlowSolda * 1.15, 1, 2.2) : 0.75, extrude: true };
+    }
+
+    case "distorcao": {
+      const n1 = Math.sin(freq * TWO_PI * uDrifted + turnIdx * 0.45);
+      const n2 = Math.cos((freq * 0.5 + 1) * TWO_PI * uDrifted - turnIdx * 0.3);
+      const dr = safeEnv * npDepth * (0.5 + distorcao) * (0.65 * n1 + 0.35 * n2);
+      return { dr, dz: 0, flowScale: clamp(1 + 0.2 * (n1 + n2), 0.7, 1.5), extrude: true };
+    }
+
+    case "swell": {
+      const phase = freq * TWO_PI * uDrifted + TWO_PI * 0.25 * Math.sin(turnIdx * 0.2);
+      const dr = safeEnv * npDepth * 0.5 * Math.sin(phase);
+      const dz = safeEnv * Math.min(layerH * 2.5, npZ) * Math.sin(phase);
+      return { dr, dz, flowScale: 1 + 0.18 * Math.sin(phase), extrude: true };
     }
 
     default:
@@ -2306,6 +2383,49 @@ export function slicePartToToolpath(
         perimCache,
         fillCache
       );
+    }
+  }
+
+  // Prepend Brim / Skirt loops onto Layer 0 when enabled
+  if (layersPoints.length > 0 && ((cfg.brimWidthMm ?? 0) > 0 || cfg.skirtEnabled)) {
+    const z0 = schedule[0]?.z ?? 0.28;
+    const lh0 = schedule[0]?.layerH ?? 0.28;
+    const lineW = clamp(cfg.wallWidthMm || cfg.nozzleMm * 1.125, 0.2, 2.5);
+    const region0 = slicer.sliceAtZ(z0);
+    if (region0.length > 0 && region0[0].length > 0) {
+      const toPt2 = (ring: [number, number][]): Point2[] =>
+        ring.map(([px, py]) => ({ x: px, y: py }));
+      let mainPoly = toPt2(region0[0][0]);
+      let maxArea = Math.abs(signedArea2(mainPoly));
+      for (const poly of region0) {
+        if (!poly.length) continue;
+        const cand = toPt2(poly[0]);
+        const a = Math.abs(signedArea2(cand));
+        if (a > maxArea) {
+          maxArea = a;
+          mainPoly = cand;
+        }
+      }
+      const prefixPts: ToolpathPoint[] = [];
+      if (cfg.skirtEnabled) {
+        const skirtLoop = offsetSimpleRingLeft(mainPoly, -(5 + lineW * 2));
+        if (skirtLoop && skirtLoop.length >= 3) {
+          appendLoopToolpath(prefixPts, skirtLoop, z0, lh0, 0, lineW, "perimeter", 0);
+        }
+      }
+      const brimW = clamp(cfg.brimWidthMm ?? 0, 0, 20);
+      if (brimW >= lineW * 0.5) {
+        const brimRings = Math.min(20, Math.max(1, Math.round(brimW / lineW)));
+        for (let b = brimRings; b >= 1; b--) {
+          const brimLoop = offsetSimpleRingLeft(mainPoly, -(b * lineW));
+          if (brimLoop && brimLoop.length >= 3) {
+            appendLoopToolpath(prefixPts, brimLoop, z0, lh0, 0, lineW, "perimeter", 0);
+          }
+        }
+      }
+      if (prefixPts.length > 0) {
+        layersPoints[0] = [...prefixPts, ...layersPoints[0]];
+      }
     }
   }
 

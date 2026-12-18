@@ -1,4 +1,5 @@
 import { orientStlUpright, computeEffectiveWallMm } from "../engine/geometry";
+import { planWallGrid } from "../engine/painel";
 import {
   createDefaultPart,
   FAMILY_PROFILES,
@@ -13,13 +14,25 @@ import type {
   MaterialFinish,
   MaterialType,
   NozzleEffectType,
+  PainelDesenho,
+  PainelEfeito,
+  PainelFixa,
+  PainelForma,
+  PainelJuncao,
+  PainelPadrao,
   PieceFamily,
   PieceModel,
   ReliefType,
+  SceneLightPreset,
   SectionType,
   SlicerConfig,
+  TwistShape,
 } from "../engine/types";
 import { fmtNum, t as i18n } from "../i18n/index";
+import {
+  evaluateSlicerVerdict,
+  suggestIdealSlicerSettings,
+} from "../slicer/checks";
 import {
   BUILTIN_FILAMENTS,
   BUILTIN_PRINTERS,
@@ -47,6 +60,9 @@ export interface InspectorCallbacks {
   onOpenPresets?: () => void;
   onNotify?: (msg: string, kind?: "info" | "error") => void;
   onFitView?: () => void;
+  onSavePhoto?: () => void;
+  onSetSceneLight?: (preset: SceneLightPreset) => void;
+  onDirectDownload?: (format: "gcode" | "gcode.3mf" | "stl") => void;
 }
 
 export interface InspectorController {
@@ -61,17 +77,33 @@ const FAMILIES: Array<{ id: PieceFamily; label: string }> = [
   { id: "acessorio", label: "Accessories" },
   { id: "arandela", label: "Sconce" },
   { id: "modular", label: "Modular" },
+  { id: "painel", label: "Wall panel" },
+  { id: "chao", label: "Floor lamp" },
 ];
 
 const RELIEF_CARDS: Array<{ id: ReliefType; label: string }> = [
   { id: "none", label: "None" },
   { id: "ribbed", label: "Ribbed" },
-  { id: "wavy", label: "Wavy" },
-  { id: "cushion", label: "Cushion" },
-  { id: "grid", label: "Grid" },
+  { id: "grooves", label: "Grooves" },
   { id: "fins", label: "Fins" },
+  { id: "grid", label: "Grid" },
   { id: "bark", label: "Bark" },
+  { id: "rings", label: "Rings" },
+  { id: "wavy", label: "Wavy" },
+  { id: "bubbles", label: "Bubbles" },
+  { id: "cushion", label: "Cushion" },
+  { id: "pyramid", label: "Pyramid" },
+  { id: "lattice", label: "Lattice" },
+  { id: "cubes", label: "Cubes" },
+  { id: "gyroid", label: "Gyroid" },
+  { id: "sunflower", label: "Sunflower" },
+  { id: "pineapple", label: "Pine cone" },
   { id: "voronoi", label: "Open Diamonds" },
+  { id: "origami", label: "Origami" },
+  { id: "crumpled", label: "Crumpled" },
+  { id: "chiseled", label: "Chiseled" },
+  { id: "sand", label: "Sand grain" },
+  { id: "openwork", label: "Openwork" },
 ];
 
 const FLUTE_DIRS: Array<{ id: FluteDirection; label: string }> = [
@@ -84,11 +116,28 @@ const FLUTE_DIRS: Array<{ id: FluteDirection; label: string }> = [
 
 const NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
   { id: "none", label: "None" },
-  { id: "onda", label: "Wave Z (Onda)" },
-  { id: "tricot", label: "Knit Weave (Tricot)" },
-  { id: "cordao", label: "Cord Bead (Cordão)" },
-  { id: "grao", label: "Grain Stipple (Grão)" },
-  { id: "furo", label: "Open Weave (Furo)" },
+  { id: "tecido", label: "Weave" },
+  { id: "grao", label: "Grain" },
+  { id: "onda", label: "Waves" },
+  { id: "espinhos", label: "Spikes" },
+  { id: "torcido", label: "Spiral" },
+  { id: "facetado", label: "Faceted" },
+  { id: "tricot", label: "Lace (Tricot)" },
+  { id: "mesh", label: "Grid" },
+  { id: "coil", label: "Coil" },
+  { id: "columns", label: "Columns" },
+  { id: "pontos", label: "Stitches" },
+  { id: "distorcao", label: "Distortion" },
+  { id: "swell", label: "Swell" },
+  { id: "cordao", label: "Cord Bead" },
+  { id: "furo", label: "Open Weave" },
+];
+
+const SCENE_LIGHTS: Array<{ id: SceneLightPreset; label: string }> = [
+  { id: "estudio", label: "Studio" },
+  { id: "quente", label: "Warm" },
+  { id: "dramatica", label: "Dramatic" },
+  { id: "difusa", label: "Diffuse" },
 ];
 
 const MATERIALS: MaterialType[] = ["PLA", "PETG", "Matte", "Silk", "Translucent"];
@@ -173,6 +222,129 @@ async function decodeImageToHeightmap(file: File): Promise<HeightmapData> {
   }
 }
 
+function parseSvgToMarcaContours(svgText: string): [number, number][][] {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgText, "image/svg+xml");
+  const svgEl = doc.querySelector("svg");
+  if (!svgEl) return [];
+
+  const rawContours: [number, number][][] = [];
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:0;height:0;overflow:hidden;pointer-events:none;";
+  const cloneSvg = svgEl.cloneNode(true) as SVGSVGElement;
+  host.appendChild(cloneSvg);
+  document.body.appendChild(host);
+
+  try {
+    const geometries = cloneSvg.querySelectorAll<SVGGeometryElement>(
+      "path, rect, circle, ellipse, polygon, polyline, line"
+    );
+    geometries.forEach((el) => {
+      if (typeof el.getTotalLength === "function" && typeof el.getPointAtLength === "function") {
+        try {
+          const len = el.getTotalLength();
+          if (len > 0) {
+            const steps = Math.max(12, Math.min(96, Math.round(len / 4)));
+            const pts: [number, number][] = [];
+            for (let i = 0; i <= steps; i++) {
+              const p = el.getPointAtLength((i / steps) * len);
+              pts.push([p.x, p.y]);
+            }
+            if (pts.length >= 2) rawContours.push(pts);
+            return;
+          }
+        } catch {
+          // Fallback to polygon/path attribute extraction
+        }
+      }
+      const pointsAttr = el.getAttribute("points");
+      if (pointsAttr) {
+        const nums = pointsAttr.trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+        const pts: [number, number][] = [];
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          pts.push([nums[i], nums[i + 1]]);
+        }
+        if (pts.length >= 2) rawContours.push(pts);
+      } else if (el.tagName.toLowerCase() === "circle") {
+        const cx = Number(el.getAttribute("cx") ?? 0);
+        const cy = Number(el.getAttribute("cy") ?? 0);
+        const r = Number(el.getAttribute("r") ?? 10);
+        if (r > 0) {
+          const pts: [number, number][] = [];
+          for (let i = 0; i < 32; i++) {
+            const a = (i / 32) * Math.PI * 2;
+            pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+          }
+          rawContours.push(pts);
+        }
+      } else if (el.tagName.toLowerCase() === "rect") {
+        const x = Number(el.getAttribute("x") ?? 0);
+        const y = Number(el.getAttribute("y") ?? 0);
+        const w = Number(el.getAttribute("width") ?? 0);
+        const h = Number(el.getAttribute("height") ?? 0);
+        if (w > 0 && h > 0) {
+          rawContours.push([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]);
+        }
+      }
+    });
+  } finally {
+    host.remove();
+  }
+
+  if (rawContours.length === 0) return [];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const c of rawContours) {
+    for (const [x, y] of c) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const span = Math.max(1e-3, maxX - minX, maxY - minY);
+  return rawContours.map((c) =>
+    c.map(([x, y]) => [
+      Number((((x - cx) / span) * 1.7).toFixed(4)),
+      Number((((y - cy) / span) * 1.7).toFixed(4)),
+    ])
+  );
+}
+
+function buildWaveCrestSvg(part: PieceModel): string {
+  const w = 260;
+  const h = 84;
+  const freq = Math.max(4, Math.min(48, part.npFreq));
+  const depth = Math.max(0.2, Math.min(6, part.npDepth));
+  const zAmp = Math.max(0, Math.min(4, part.npZ));
+  const cycles = Math.max(1, Math.min(8, freq / 6));
+  const ampPx = Math.min(28, 6 + depth * 3.6);
+  const pts: string[] = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const x = 10 + t * (w - 20);
+    const wave =
+      part.npTex === "tricot" || part.npTex === "espinhos"
+        ? 2 * Math.abs(2 * ((t * cycles) % 1) - 1) - 1
+        : part.npTex === "grao" || part.npTex === "mesh"
+        ? Math.sign(Math.sin(t * cycles * Math.PI * 2)) * 0.85
+        : Math.sin(t * cycles * Math.PI * 2);
+    const y = h * 0.5 - wave * ampPx;
+    pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  const crestX = (10 + ((freq - 4) / 44) * (w - 20)).toFixed(1);
+  const crestY = (h * 0.5 - Math.min(28, ((depth - 0.2) / 5.8) * 28)).toFixed(1);
+  return `
+    <svg class="dm-wave-svg" viewBox="0 0 ${w} ${h}" data-wave-svg aria-label="Nozzle wave crest graph">
+      <line x1="10" y1="${h * 0.5}" x2="${w - 10}" y2="${h * 0.5}" stroke="currentColor" stroke-opacity="0.16" stroke-dasharray="3 3" />
+      <path d="${pts.join(" ")}" fill="none" stroke="var(--dm-accent, #7c5cff)" stroke-width="2.2" stroke-linecap="round" />
+      <circle cx="${crestX}" cy="${crestY}" r="6" fill="var(--dm-accent, #7c5cff)" stroke="#fff" stroke-width="1.8" />
+      <text x="12" y="15" font-size="10" fill="currentColor" opacity="0.65">Depth ${depth.toFixed(1)}mm · Z ${zAmp.toFixed(1)}mm · Freq ${Math.round(freq)}</text>
+    </svg>
+  `;
+}
+
 export function createInspector(
   container: HTMLElement,
   store: StudioStore,
@@ -193,6 +365,7 @@ export function createInspector(
       <div class="dm-inspector-tabs" role="tablist" aria-label="Inspector sections">
         <button type="button" class="dm-tab-btn" data-inspector-tab="shape" role="tab">${i18n("Shape")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="relief" role="tab">${i18n("Relief")}</button>
+        <button type="button" class="dm-tab-btn" data-inspector-tab="parts" role="tab">${i18n("Parts")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="material" role="tab">${i18n("Material")}</button>
         <button type="button" class="dm-tab-btn" data-inspector-tab="slicer" role="tab">${i18n("Slicer")}</button>
       </div>
@@ -226,6 +399,7 @@ export function createInspector(
         ? store.project.parts.map((p) => `${p.id}:${p.name}`).join(",")
         : "";
     return [
+      store.workspaceMode,
       store.activeInspectorTab,
       store.lang,
       part.id,
@@ -235,19 +409,28 @@ export function createInspector(
       part.accessoryMode,
       part.accShape,
       part.platePattern,
+      part.painelDesenho ?? "",
+      part.painelPadrao ?? "",
+      part.painelForma ?? "",
+      part.painelEfeito ?? "",
+      part.painelJuncao ?? "",
+      part.painelFixa ?? "",
       part.sectionType,
       part.printTex,
       part.filete,
       part.npTex,
+      part.laceFade ?? false,
       part.socket,
       part.fit.role,
       fitTargetsSig,
       part.selfWatering,
       part.dentroLiso,
       Boolean(part.heightmapData),
+      Boolean(part.marcaContours?.length),
       showAllProfiles,
       store.project.slicer.varLayer,
       store.project.slicer.vaseMode,
+      (store.project.slicer.brimWidthMm ?? 0) > 0,
       store.prefs.customPrinters.length,
       store.prefs.customFilaments.length,
     ].join("|");
@@ -386,18 +569,35 @@ export function createInspector(
     if (estEl) {
       const slice = store.lastSlice;
       const effWall = computeEffectiveWallMm(part);
-      estEl.innerHTML = slice
-        ? `
+      if (slice) {
+        const volFlow =
+          (slicer.wallWidthMm || 0.45) *
+          (slicer.layerH || 0.2) *
+          (slicer.printSpeedMmS || 60);
+        const overCap = volFlow > (slicer.maxVolumetricFlow || 12);
+        const estCost = (slice.stats.filamentGrams / 1000) * 24;
+        estEl.innerHTML = `
           <div><span>${i18n("Height")}</span><strong>${fmtNum(slice.stats.heightMm, 1)} mm</strong></div>
           <div><span>${i18n("Wall")}</span><strong>${fmtNum(effWall, 2)} mm</strong></div>
+          <div><span>${i18n("Layers")}</span><strong>${slice.stats.layerCount}</strong></div>
           <div><span>${i18n("Estimated Print Time")}</span><strong>${formatDuration(slice.stats.estimatedSeconds)}</strong></div>
           <div><span>${i18n("Filament")}</span><strong>${fmtNum(slice.stats.filamentGrams, 1)} g · ${fmtNum(slice.stats.filamentMeters, 1)} m</strong></div>
-        `
-        : `
+          <div><span>${i18n("Est. cost")}</span><strong>~$${estCost.toFixed(2)}</strong></div>
+          <div><span>${i18n("Volumetric flow")}</span><strong class="${overCap ? "is-over-cap" : ""}">${fmtNum(volFlow, 1)} / ${fmtNum(slicer.maxVolumetricFlow, 1)} mm³/s</strong></div>
+        `;
+      } else {
+        estEl.innerHTML = `
           <div><span>${i18n("Height")}</span><strong>${fmtNum(part.height, 1)} mm</strong></div>
           <div><span>${i18n("Wall")}</span><strong>${fmtNum(effWall, 2)} mm</strong></div>
           <div><span>${i18n("Mode")}</span><strong>${slicer.vaseMode === "spiral" ? i18n("Spiral Vase") : i18n("Normal Mode")}</strong></div>
         `;
+      }
+    }
+
+    // Keep interactive wave crest SVG in sync during nozzle-effect drags
+    const waveSlot = bodyEl.querySelector<HTMLElement>("[data-wave-slot]");
+    if (waveSlot) {
+      waveSlot.innerHTML = buildWaveCrestSvg(part);
     }
   };
 
@@ -490,8 +690,8 @@ export function createInspector(
 
       bodyEl.querySelector<HTMLButtonElement>("[data-stl-reset-parametric]")!.addEventListener("click", () => {
         store.updateActivePart((p) => {
-          const role =
-            p.category === "pendente"
+          const role: import("../engine/types").PartRole =
+            p.category === "pendente" || p.category === "chao"
               ? "cupula"
               : p.category === "mesa"
                 ? "base"
@@ -621,14 +821,17 @@ export function createInspector(
       <section class="dm-card">
         <div class="dm-card-head"><h3>Cross-Section &amp; Transforms</h3></div>
         <label class="dm-field">
-          <span>Section shape</span>
+          <span>Section shape (Seen from above)</span>
           <select data-bind="sectionType">
-            <option value="circle">Circle</option>
-            <option value="superellipse">Rounded Square (Superellipse)</option>
-            <option value="wave">Wave / Petal</option>
-            <option value="star">Star / Faceted</option>
+            <option value="circle">Round (Circle)</option>
+            <option value="polygon">Faceted (Polygon)</option>
+            <option value="superellipse">Rounded Square</option>
+            <option value="wave">Petal (Wave)</option>
+            <option value="star">Star</option>
             <option value="canelado">Fluted (Canelado)</option>
-            <option value="super">Superformula</option>
+            <option value="super">Flower (Superformula)</option>
+            <option value="engrenagem">Teeth (Gear)</option>
+            <option value="gota">Drop (Teardrop)</option>
             <option value="drawn">Drawn Floor Plan</option>
           </select>
         </label>
@@ -636,7 +839,15 @@ export function createInspector(
         ${showFloorPlan ? `<div data-floorplan-editor-slot></div>` : ""}
         <label class="dm-field">
           <span>${i18n("Twist")} <strong data-val="twist"></strong></span>
-          <input type="range" min="-180" max="180" step="5" data-bind="twist" />
+          <input type="range" min="-360" max="360" step="5" data-bind="twist" />
+        </label>
+        <label class="dm-field">
+          <span>Twist shape</span>
+          <select data-bind="twistForma">
+            <option value="linear">Even</option>
+            <option value="s">S-curve</option>
+            <option value="onda">Back &amp; forth</option>
+          </select>
         </label>
         <label class="dm-field">
           <span>${i18n("Taper")} <strong data-val="taper"></strong></span>
@@ -716,6 +927,7 @@ export function createInspector(
     bindSectionParamInputs(part);
 
     bindRange("twist", (p) => p.twist, (v) => `${Math.round(v)}°`, (p, v) => { p.twist = v; });
+    bindSelect("twistForma", (p) => p.twistForma ?? "linear", (p, v) => { p.twistForma = v as TwistShape; });
     bindRange("taper", (p) => p.taper, (v) => v.toFixed(2), (p, v) => { p.taper = v; });
     bindRange("smoothing", (p) => p.smoothing, (v) => v.toFixed(2), (p, v) => { p.smoothing = v; });
 
@@ -791,9 +1003,18 @@ export function createInspector(
       case "wave":
       case "star":
       case "canelado":
+      case "engrenagem":
         return `
-          <label class="dm-field"><span>Sides <strong data-sec-val="sides"></strong></span><input type="range" min="3" max="36" step="1" data-sec="sides" /></label>
+          <label class="dm-field"><span>Sides / teeth <strong data-sec-val="sides"></strong></span><input type="range" min="3" max="48" step="1" data-sec="sides" /></label>
           <label class="dm-field"><span>Amplitude <strong data-sec-val="amp"></strong></span><input type="range" min="0.02" max="0.45" step="0.01" data-sec="amp" /></label>
+        `;
+      case "polygon":
+        return `
+          <label class="dm-field"><span>Sides <strong data-sec-val="sides"></strong></span><input type="range" min="3" max="24" step="1" data-sec="sides" /></label>
+        `;
+      case "gota":
+        return `
+          <label class="dm-field"><span>Teardrop depth <strong data-sec-val="amp"></strong></span><input type="range" min="0.05" max="0.5" step="0.01" data-sec="amp" /></label>
         `;
       case "super":
         return `
@@ -848,10 +1069,10 @@ export function createInspector(
         <section class="dm-card">
           <div class="dm-card-head"><h3>Accessory Mode</h3></div>
           <div class="dm-pill-grid">
-            ${(["single", "plate", "cluster", "chapa"] as AccessoryMode[])
+            ${(["single", "plate", "cluster", "chapa", "portacopos"] as AccessoryMode[])
               .map(
                 (m) => `
-              <button type="button" class="dm-chip-btn ${part.accessoryMode === m ? "is-active" : ""}" data-acc-mode="${m}">${m}</button>
+              <button type="button" class="dm-chip-btn ${part.accessoryMode === m ? "is-active" : ""}" data-acc-mode="${m}">${m === "portacopos" ? "coasters" : m}</button>
             `
               )
               .join("")}
@@ -892,6 +1113,14 @@ export function createInspector(
                     <option value="rings">Rings</option>
                     <option value="fan">Fan</option>
                     <option value="wavy">Wavy</option>
+                    <option value="waffle">Waffle</option>
+                    <option value="pedras">Stones</option>
+                    <option value="labirinto">Maze</option>
+                    <option value="orbitas">Orbits</option>
+                    <option value="ripas">Slats</option>
+                    <option value="cubos">Cubes</option>
+                    <option value="trama">Weave</option>
+                    <option value="diagonais">Diagonals</option>
                     <option value="drawn">Drawn islands</option>
                   </select>
                 </label>
@@ -913,12 +1142,24 @@ export function createInspector(
                   <label class="dm-field"><span>Cluster span <strong data-val="clusterCupLen"></strong></span><input type="range" min="45" max="200" step="2" data-bind="clusterCupLen" /></label>
                   <label class="dm-field"><span>Draft (°) <strong data-val="clusterDraft"></strong></span><input type="range" min="0" max="12" step="0.5" data-bind="clusterDraft" /></label>
                 `
-                  : `
-                  <label class="dm-field"><span>Length <strong data-val="chapaLen"></strong></span><input type="range" min="60" max="220" step="2" data-bind="chapaLen" /></label>
-                  <label class="dm-field"><span>Waves <strong data-val="chapaOndas"></strong></span><input type="range" min="3" max="12" step="1" data-bind="chapaOndas" /></label>
-                  <label class="dm-field"><span>Wave height <strong data-val="chapaAlt"></strong></span><input type="range" min="8" max="40" step="1" data-bind="chapaAlt" /></label>
-                  <label class="dm-inline-check"><input type="checkbox" data-bind="chapaFuro" /><span>Drainage slots</span></label>
-                `
+                  : part.accessoryMode === "portacopos"
+                    ? `
+                    <label class="dm-field"><span>How many coasters <strong data-val="coasterCount"></strong></span><input type="range" min="1" max="8" step="1" data-bind="coasterCount" /></label>
+                    <label class="dm-field"><span>Holder style</span>
+                      <select data-bind="coasterHolder">
+                        <option value="aberto">Open slotted cup</option>
+                        <option value="pino">Center alignment pin</option>
+                        <option value="pote">Box with lid</option>
+                      </select>
+                    </label>
+                    <p class="dm-notice">Coaster holder with a 35 mm front finger-slide cutout from rim to floor.</p>
+                  `
+                    : `
+                    <label class="dm-field"><span>Length <strong data-val="chapaLen"></strong></span><input type="range" min="60" max="220" step="2" data-bind="chapaLen" /></label>
+                    <label class="dm-field"><span>Waves <strong data-val="chapaOndas"></strong></span><input type="range" min="3" max="12" step="1" data-bind="chapaOndas" /></label>
+                    <label class="dm-field"><span>Wave height <strong data-val="chapaAlt"></strong></span><input type="range" min="8" max="40" step="1" data-bind="chapaAlt" /></label>
+                    <label class="dm-inline-check"><input type="checkbox" data-bind="chapaFuro" /><span>Drainage slots</span></label>
+                  `
           }
         </section>
       `;
@@ -937,8 +1178,10 @@ export function createInspector(
           <label class="dm-field"><span>Form</span>
             <select data-bind="sconceForm">
               <option value="concha">Shell (Concha)</option>
+              <option value="meiacana">Half-round</option>
               <option value="bowl">Bowl</option>
               <option value="caixa">Box</option>
+              <option value="conica">Conical</option>
               <option value="cubo">Cube</option>
               <option value="cilindro">Cylinder</option>
             </select>
@@ -951,9 +1194,11 @@ export function createInspector(
           </label>
           <label class="dm-field"><span>Socket collar (Ø mm)</span>
             <select data-bind="anelD">
-              <option value="46">Ø46 mm</option>
-              <option value="57">Ø57 mm</option>
-              <option value="60">Ø60 mm</option>
+              <option value="35">Ø35 mm (E14)</option>
+              <option value="43">Ø43 mm (E14)</option>
+              <option value="46">Ø46 mm (E27)</option>
+              <option value="57">Ø57 mm (E27)</option>
+              <option value="60">Ø60 mm (E27)</option>
             </select>
           </label>
         </section>
@@ -966,6 +1211,100 @@ export function createInspector(
           <div class="dm-card-head"><h3>Modular Joinery</h3></div>
           <label class="dm-field"><span>Joint groove <strong data-val="modularGrooveMm"></strong></span><input type="range" min="4" max="20" step="1" data-bind="modularGrooveMm" /></label>
           <label class="dm-field"><span>COB LED channel <strong data-val="modularLedChannelMm"></strong></span><input type="range" min="4" max="16" step="1" data-bind="modularLedChannelMm" /></label>
+        </section>
+      `;
+    }
+
+    if (part.category === "painel") {
+      return `
+        <section class="dm-card">
+          <div class="dm-card-head">
+            <h3>Wall Panel Drawing</h3>
+            <button type="button" class="dm-link-btn" data-painel-shuffle>Shuffle</button>
+          </div>
+          <label class="dm-field"><span>Mode</span>
+            <select data-bind="painelDesenho">
+              <option value="padrao">Scattered Pattern</option>
+              <option value="textura">All-Over Relief</option>
+            </select>
+          </label>
+          ${
+            (part.painelDesenho ?? "padrao") === "padrao"
+              ? `
+              <div class="dm-two-col">
+                <label class="dm-field"><span>Layout</span>
+                  <select data-bind="painelPadrao">
+                    <option value="fibonacci">Fibonacci</option>
+                    <option value="grade">Grid</option>
+                    <option value="espiral">Spiral</option>
+                    <option value="dispersao">Scatter</option>
+                  </select>
+                </label>
+                <label class="dm-field"><span>Shape</span>
+                  <select data-bind="painelForma">
+                    <option value="circulo">Circle</option>
+                    <option value="hexagono">Hexagon</option>
+                    <option value="traco">Dash</option>
+                    <option value="quadrado">Square</option>
+                    <option value="triangulo">Triangle</option>
+                    <option value="losango">Diamond</option>
+                    <option value="estrela">Star</option>
+                    <option value="gota">Drop</option>
+                  </select>
+                </label>
+              </div>
+              <label class="dm-field"><span>Effect</span>
+                <select data-bind="painelEfeito">
+                  <option value="relevo">Raised Relief</option>
+                  <option value="vazado">Cut-Through Pocket</option>
+                </select>
+              </label>
+              <label class="dm-field"><span>Density Amount <strong data-val="painelQuantidade"></strong></span><input type="range" min="0.05" max="1" step="0.05" data-bind="painelQuantidade" /></label>
+              <label class="dm-field"><span>Relief Depth <strong data-val="painelAltura"></strong></span><input type="range" min="2" max="30" step="1" data-bind="painelAltura" /></label>
+            `
+              : `<p class="dm-muted">All-over sculptural wave relief across the wall tiles.</p>`
+          }
+        </section>
+
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Your Wall Planner</h3></div>
+          <div class="dm-two-col">
+            <label class="dm-field"><span>Wall W (cm)</span><input type="number" min="20" max="800" step="5" value="${Math.round(((part.painelCols ?? 3) * (part.maxDiameter || 200)) / 10)}" data-wall-w-cm /></label>
+            <label class="dm-field"><span>Wall H (cm)</span><input type="number" min="20" max="800" step="5" value="${Math.round(((part.painelRows ?? 3) * (part.accDepth || 200)) / 10)}" data-wall-h-cm /></label>
+          </div>
+          <button type="button" class="dm-btn dm-btn-secondary dm-mt-2" style="width:100%" data-wall-plan-calc>Calculate Tile Grid</button>
+          <div class="dm-two-col dm-mt-2">
+            <label class="dm-field"><span>Columns <strong data-val="painelCols"></strong></span><input type="range" min="1" max="8" step="1" data-bind="painelCols" /></label>
+            <label class="dm-field"><span>Rows <strong data-val="painelRows"></strong></span><input type="range" min="1" max="8" step="1" data-bind="painelRows" /></label>
+          </div>
+          <label class="dm-field"><span>Tile Height <strong data-val="accDepth"></strong></span><input type="range" min="100" max="350" step="2" data-bind="accDepth" /></label>
+          <label class="dm-field"><span>Tile Thickness <strong data-val="plateThick"></strong></span><input type="range" min="4" max="12" step="0.5" data-bind="plateThick" /></label>
+          <div class="dm-two-col">
+            <label class="dm-field"><span>Joint</span>
+              <select data-bind="painelJuncao">
+                <option value="aba">Hidden Tab</option>
+                <option value="clipe">Joint Clip</option>
+              </select>
+            </label>
+            <label class="dm-field"><span>Mounting</span>
+              <select data-bind="painelFixa">
+                <option value="fita">Tape</option>
+                <option value="parafuso">Screw</option>
+                <option value="ima">Magnet</option>
+              </select>
+            </label>
+          </div>
+        </section>
+      `;
+    }
+
+    if (part.category === "chao") {
+      return `
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Floor Lamp Structure</h3></div>
+          <label class="dm-field"><span>LED tube Ø <strong data-val="ledD"></strong></span><input type="range" min="16" max="40" step="0.5" data-bind="ledD" /></label>
+          <label class="dm-field"><span>Extension stem length <strong data-val="rodLengthMm"></strong></span><input type="range" min="120" max="340" step="5" data-bind="rodLengthMm" /></label>
+          <p class="dm-muted">Weighted pedestal base accepts the internal Sand Plug + stacked LED Extension Tubes up to your tall shade.</p>
         </section>
       `;
     }
@@ -1007,18 +1346,65 @@ export function createInspector(
       bindRange("chapaOndas", (p) => p.chapaOndas, (v) => String(Math.round(v)), (p, v) => { p.chapaOndas = Math.round(v); });
       bindRange("chapaAlt", (p) => p.chapaAlt, (v) => `${Math.round(v)} mm`, (p, v) => { p.chapaAlt = v; });
       bindCheckbox("chapaFuro", (p) => p.chapaFuro, (p, c) => { p.chapaFuro = c; });
+      bindRange("coasterCount", (p) => p.coasterCount ?? 4, (v) => `${Math.round(v)}`, (p, v) => { p.coasterCount = Math.round(v); });
+      bindSelect("coasterHolder", (p) => p.coasterHolder ?? "aberto", (p, v) => { p.coasterHolder = v as PieceModel["coasterHolder"]; });
     }
 
     if (part.category === "arandela") {
       bindSelect("sconceStyle", (p) => p.sconceStyle, (p, v) => { p.sconceStyle = v as PieceModel["sconceStyle"]; });
       bindSelect("sconceForm", (p) => p.sconceForm, (p, v) => { p.sconceForm = v as PieceModel["sconceForm"]; });
       bindSelect("sconceBulbDir", (p) => p.sconceBulbDir, (p, v) => { p.sconceBulbDir = v as PieceModel["sconceBulbDir"]; });
-      bindSelect("anelD", (p) => String(p.anelD), (p, v) => { p.anelD = Number(v) as 46 | 57 | 60; });
+      bindSelect("anelD", (p) => String(p.anelD), (p, v) => { p.anelD = Number(v) as PieceModel["anelD"]; });
     }
 
     if (part.category === "modular") {
       bindRange("modularGrooveMm", (p) => p.modularGrooveMm, (v) => `${Math.round(v)} mm`, (p, v) => { p.modularGrooveMm = v; });
       bindRange("modularLedChannelMm", (p) => p.modularLedChannelMm, (v) => `${Math.round(v)} mm`, (p, v) => { p.modularLedChannelMm = v; });
+    }
+
+    if (part.category === "painel") {
+      bindSelect("painelDesenho", (p) => p.painelDesenho ?? "padrao", (p, v) => { p.painelDesenho = v as PainelDesenho; });
+      bindSelect("painelPadrao", (p) => p.painelPadrao ?? "fibonacci", (p, v) => { p.painelPadrao = v as PainelPadrao; });
+      bindSelect("painelForma", (p) => p.painelForma ?? "circulo", (p, v) => { p.painelForma = v as PainelForma; });
+      bindSelect("painelEfeito", (p) => p.painelEfeito ?? "relevo", (p, v) => { p.painelEfeito = v as PainelEfeito; });
+      bindRange("painelQuantidade", (p) => p.painelQuantidade ?? 0.35, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.painelQuantidade = v; });
+      bindRange("painelAltura", (p) => p.painelAltura ?? 14, (v) => `${Math.round(v)} mm`, (p, v) => { p.painelAltura = v; });
+      bindRange("painelCols", (p) => p.painelCols ?? 3, (v) => `${Math.round(v)}`, (p, v) => { p.painelCols = Math.round(v); });
+      bindRange("painelRows", (p) => p.painelRows ?? 3, (v) => `${Math.round(v)}`, (p, v) => { p.painelRows = Math.round(v); });
+      bindRange("accDepth", (p) => p.accDepth, (v) => `${Math.round(v)} mm`, (p, v) => { p.accDepth = v; });
+      bindRange("plateThick", (p) => p.plateThick, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.plateThick = v; });
+      bindSelect("painelJuncao", (p) => p.painelJuncao ?? "aba", (p, v) => { p.painelJuncao = v as PainelJuncao; });
+      bindSelect("painelFixa", (p) => p.painelFixa ?? "fita", (p, v) => { p.painelFixa = v as PainelFixa; });
+
+      bodyEl.querySelector<HTMLButtonElement>("[data-painel-shuffle]")?.addEventListener("click", () => {
+        const layouts: PainelPadrao[] = ["fibonacci", "grade", "espiral", "dispersao"];
+        const shapes: PainelForma[] = ["circulo", "hexagono", "traco", "quadrado", "triangulo", "losango", "estrela", "gota"];
+        store.updateActivePart((p) => {
+          p.painelPadrao = layouts[Math.floor(Math.random() * layouts.length)];
+          p.painelForma = shapes[Math.floor(Math.random() * shapes.length)];
+          p.painelSemente = 1 + Math.floor(Math.random() * 9999);
+        });
+      });
+
+      bodyEl.querySelector<HTMLButtonElement>("[data-wall-plan-calc]")?.addEventListener("click", () => {
+        const wCm = Number(bodyEl.querySelector<HTMLInputElement>("[data-wall-w-cm]")?.value ?? 100);
+        const hCm = Number(bodyEl.querySelector<HTMLInputElement>("[data-wall-h-cm]")?.value ?? 100);
+        const pr = resolvePrinterConfig(store.project.slicer.printerId, store.prefs.customPrinters);
+        const bedMin = Math.min(pr.bedWidth, pr.bedDepth);
+        const plan = planWallGrid(wCm * 10, hCm * 10, bedMin, store.getActivePart());
+        store.updateActivePart((p) => {
+          p.painelCols = plan.cols;
+          p.painelRows = plan.rows;
+          p.maxDiameter = plan.tileW;
+          p.accDepth = plan.tileH;
+        });
+        callbacks.onNotify?.(`Wall grid planned: ${plan.cols} × ${plan.rows} tiles (${plan.tileW} × ${plan.tileH} mm each)`);
+      });
+    }
+
+    if (part.category === "chao") {
+      bindRange("ledD", (p) => p.ledD ?? 26, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.ledD = v; });
+      bindRange("rodLengthMm", (p) => p.rodLengthMm ?? 220, (v) => `${Math.round(v)} mm`, (p, v) => { p.rodLengthMm = v; });
     }
   };
 
@@ -1119,77 +1505,13 @@ export function createInspector(
           <label class="dm-field"><span>Z amplitude <strong data-val="npZ"></strong></span><input type="range" min="0" max="4" step="0.1" data-bind="npZ" /></label>
           <label class="dm-field"><span>Flow modulation <strong data-val="npFlowMod"></strong></span><input type="range" min="0.4" max="1.6" step="0.05" data-bind="npFlowMod" /></label>
           <label class="dm-field"><span>Weld boost <strong data-val="npFlowSolda"></strong></span><input type="range" min="0.8" max="2.0" step="0.05" data-bind="npFlowSolda" /></label>
+          <label class="dm-inline-check"><input type="checkbox" data-bind="laceFade" /><span>Fade near base &amp; rim</span></label>
         `
             : ""
         }
       </section>
 
-      <section class="dm-card">
-        <div class="dm-card-head"><h3>Feet, Socket &amp; Fit</h3></div>
-        <label class="dm-field"><span>Feet</span>
-          <select data-bind="feet">
-            <option value="none">None</option>
-            <option value="three">Three feet</option>
-            <option value="four">Four feet</option>
-            <option value="ring">Ring foot</option>
-          </select>
-        </label>
-        <label class="dm-field"><span>Feet height <strong data-val="feetHeight"></strong></span><input type="range" min="2" max="20" step="1" data-bind="feetHeight" /></label>
-
-        <label class="dm-inline-check"><input type="checkbox" data-bind="socket" /><span>Lamp socket cutout</span></label>
-        ${
-          part.socket
-            ? `
-          <div class="dm-two-col">
-            <label class="dm-field"><span>Socket Ø <strong data-val="socketDia"></strong></span><input type="range" min="24" max="60" step="1" data-bind="socketDia" /></label>
-            <label class="dm-field"><span>Where</span>
-              <select data-bind="socketWhere">
-                <option value="bottom">Bottom</option>
-                <option value="top">Top</option>
-              </select>
-            </label>
-          </div>
-        `
-            : ""
-        }
-
-        <label class="dm-field"><span>Bayonet / Thread Fit</span>
-          <select data-fit="role">
-            <option value="none">None</option>
-            <option value="male">Male joiner</option>
-            <option value="female">Female receiver</option>
-          </select>
-        </label>
-        ${
-          part.fit.role !== "none"
-            ? `
-          <label class="dm-field"><span>Mate to part</span>
-            <select data-fit="to">
-              <option value="">(Unlinked)</option>
-              ${otherParts.map((op) => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join("")}
-            </select>
-          </label>
-          <div class="dm-two-col">
-            <label class="dm-field"><span>Type</span>
-              <select data-fit="joinType">
-                <option value="bayonet">Bayonet</option>
-                <option value="thread">Thread</option>
-              </select>
-            </label>
-            <label class="dm-field"><span>Web</span>
-              <select data-fit="bayonetWeb">
-                <option value="anel">Ring (Anel)</option>
-                <option value="hastes">Spokes (Hastes)</option>
-                <option value="disco">Disc (Disco)</option>
-              </select>
-            </label>
-          </div>
-          <label class="dm-field"><span>Diameter <strong data-fit-val="bayonetDia">${part.fit.bayonetDia} mm</strong></span><input type="range" min="24" max="120" step="1" value="${part.fit.bayonetDia}" data-fit-range="bayonetDia" /></label>
-          <label class="dm-field"><span>Clearance <strong data-fit-val="bayonetClear">${part.fit.bayonetClear.toFixed(2)} mm</strong></span><input type="range" min="0.05" max="1.2" step="0.05" value="${part.fit.bayonetClear}" data-fit-range="bayonetClear" /></label>
-        `
-            : ""
-        }
-      </section>
+      ${renderFeetSocketFitHtml(part, otherParts)}
     `;
 
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-relief-id]").forEach((btn) => {
@@ -1249,12 +1571,128 @@ export function createInspector(
     bindRange("npZ", (p) => p.npZ, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.npZ = v; });
     bindRange("npFlowMod", (p) => p.npFlowMod, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowMod = v; });
     bindRange("npFlowSolda", (p) => p.npFlowSolda, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowSolda = v; });
+    bindCheckbox("laceFade", (p) => Boolean(p.laceFade), (p, c) => { p.laceFade = c; });
 
+    bindFeetSocketFit(part);
+  };
+
+  const renderFeetSocketFitHtml = (part: PieceModel, otherParts: PieceModel[]) => `
+    <section class="dm-card">
+      <div class="dm-card-head"><h3>Feet, Socket &amp; Fit</h3></div>
+      <label class="dm-field"><span>Feet</span>
+        <select data-bind="feet">
+          <option value="none">None</option>
+          <option value="three">Three feet</option>
+          <option value="four">Four feet</option>
+          <option value="ring">Ring foot</option>
+          <option value="palito">Peg legs (Palito)</option>
+          <option value="cone">Cone legs</option>
+          <option value="arco">Arch legs</option>
+        </select>
+      </label>
+      <label class="dm-field"><span>Feet height <strong data-val="feetHeight"></strong></span><input type="range" min="2" max="45" step="1" data-bind="feetHeight" /></label>
+      ${
+        part.feet !== "none"
+          ? `<label class="dm-field"><span>Feet spread <strong data-val="feetSpread"></strong></span><input type="range" min="0.4" max="1.4" step="0.05" data-bind="feetSpread" /></label>`
+          : ""
+      }
+
+      <label class="dm-inline-check"><input type="checkbox" data-bind="socket" /><span>Lamp socket cutout</span></label>
+      ${
+        part.socket
+          ? `
+        <div class="dm-two-col">
+          <label class="dm-field"><span>Light source</span>
+            <select data-bind="socketKind">
+              <option value="E27">E27 socket</option>
+              <option value="E14">E14 socket</option>
+              <option value="KIT001">KIT001 puck</option>
+              <option value="LED">LED strip / tube</option>
+            </select>
+          </label>
+          <label class="dm-field"><span>Where</span>
+            <select data-bind="socketWhere">
+              <option value="bottom">Bottom</option>
+              <option value="top">Top</option>
+            </select>
+          </label>
+        </div>
+        <div class="dm-two-col">
+          <label class="dm-field"><span>Socket Ø <strong data-val="socketDia"></strong></span><input type="range" min="24" max="65" step="1" data-bind="socketDia" /></label>
+          <label class="dm-field"><span>Cable type</span>
+            <select data-bind="cableType">
+              <option value="textil">Fabric braided</option>
+              <option value="kit">Standard kit</option>
+              <option value="pp">Round PP cord</option>
+            </select>
+          </label>
+        </div>
+        <label class="dm-inline-check"><input type="checkbox" data-bind="cableTrim" /><span>Cord relief notch</span></label>
+      `
+          : ""
+      }
+
+      <label class="dm-field"><span>Bayonet / Thread Fit</span>
+        <select data-fit="role">
+          <option value="none">None</option>
+          <option value="male">Male joiner</option>
+          <option value="female">Female receiver</option>
+        </select>
+      </label>
+      ${
+        part.fit.role !== "none"
+          ? `
+        <label class="dm-field"><span>Mate to part</span>
+          <select data-fit="to">
+            <option value="">(Unlinked)</option>
+            ${otherParts.map((op) => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join("")}
+          </select>
+        </label>
+        <div class="dm-two-col">
+          <label class="dm-field"><span>Type</span>
+            <select data-fit="joinType">
+              <option value="bayonet">Bayonet</option>
+              <option value="thread">Thread</option>
+              <option value="colar">Collar</option>
+              <option value="press">Press-fit</option>
+            </select>
+          </label>
+          <label class="dm-field"><span>Web</span>
+            <select data-fit="bayonetWeb">
+              <option value="anel">Ring (Anel)</option>
+              <option value="hastes">Spokes (Hastes)</option>
+              <option value="disco">Disc (Disco)</option>
+              <option value="escotilha">Hatch (Escotilha)</option>
+              <option value="espiral">Spiral</option>
+              <option value="petalas">Petals</option>
+              <option value="garfo">Fork (Garfo)</option>
+              <option value="trevo">Clover (Trevo)</option>
+              <option value="nenhuma">None</option>
+            </select>
+          </label>
+        </div>
+        <label class="dm-field"><span>Diameter <strong data-fit-val="bayonetDia">${part.fit.bayonetDia} mm</strong></span><input type="range" min="24" max="120" step="1" value="${part.fit.bayonetDia}" data-fit-range="bayonetDia" /></label>
+        <label class="dm-field"><span>Clearance <strong data-fit-val="bayonetClear">${part.fit.bayonetClear.toFixed(2)} mm</strong></span><input type="range" min="0.05" max="1.2" step="0.05" value="${part.fit.bayonetClear}" data-fit-range="bayonetClear" /></label>
+        <div class="dm-two-col">
+          <label class="dm-field"><span>Shoulder ° <strong data-fit-val="ombroAng">${part.fit.ombroAng ?? 45}°</strong></span><input type="range" min="15" max="75" step="5" value="${part.fit.ombroAng ?? 45}" data-fit-range="ombroAng" /></label>
+          <label class="dm-inline-check dm-mt-2"><input type="checkbox" data-fit-bool="saia" ${part.fit.saia ? "checked" : ""} /><span>Inner skirt</span></label>
+        </div>
+      `
+          : ""
+      }
+    </section>
+  `;
+
+  const bindFeetSocketFit = (part: PieceModel) => {
     bindSelect("feet", (p) => p.feet, (p, v) => { p.feet = v as PieceModel["feet"]; });
     bindRange("feetHeight", (p) => p.feetHeight, (v) => `${Math.round(v)} mm`, (p, v) => { p.feetHeight = v; });
+    bindRange("feetSpread", (p) => p.feetSpread ?? 0.9, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.feetSpread = v; });
     bindCheckbox("socket", (p) => p.socket, (p, c) => { p.socket = c; });
+    bindSelect("socketKind", (p) => p.socketKind ?? "E27", (p, v) => { p.socketKind = v as PieceModel["socketKind"]; });
     bindRange("socketDia", (p) => p.socketDia, (v) => `${Math.round(v)} mm`, (p, v) => { p.socketDia = v; });
     bindSelect("socketWhere", (p) => p.socketWhere, (p, v) => { p.socketWhere = v as PieceModel["socketWhere"]; });
+    bindSelect("cableType", (p) => p.cableType ?? "textil", (p, v) => { p.cableType = v as PieceModel["cableType"]; });
+    bindCheckbox("cableTrim", (p) => Boolean(p.cableTrim), (p, c) => { p.cableTrim = c; });
 
     const fitRoleEl = bodyEl.querySelector<HTMLSelectElement>('[data-fit="role"]');
     if (fitRoleEl) {
@@ -1304,23 +1742,44 @@ export function createInspector(
         });
       });
     }
+    const fitSaiaEl = bodyEl.querySelector<HTMLInputElement>('[data-fit-bool="saia"]');
+    if (fitSaiaEl) {
+      liveSyncFns.push(() => {
+        fitSaiaEl.checked = Boolean(store.getActivePart().fit.saia);
+      });
+      fitSaiaEl.addEventListener("change", () => {
+        store.updateActivePart((p) => {
+          p.fit.saia = fitSaiaEl.checked;
+        });
+      });
+    }
     bodyEl.querySelectorAll<HTMLInputElement>("[data-fit-range]").forEach((input) => {
-      const key = input.dataset.fitRange as "bayonetDia" | "bayonetClear";
+      const key = input.dataset.fitRange as "bayonetDia" | "bayonetClear" | "ombroAng";
       const valEl = bodyEl.querySelector<HTMLElement>(`[data-fit-val="${key}"]`);
       liveSyncFns.push(() => {
-        const val = store.getActivePart().fit[key];
+        const val = store.getActivePart().fit[key] ?? (key === "ombroAng" ? 45 : 0.25);
         if (document.activeElement !== input) {
           input.value = String(val);
         }
         if (valEl) {
-          valEl.textContent = key === "bayonetClear" ? `${val.toFixed(2)} mm` : `${Math.round(val)} mm`;
+          valEl.textContent =
+            key === "bayonetClear"
+              ? `${val.toFixed(2)} mm`
+              : key === "ombroAng"
+              ? `${Math.round(val)}°`
+              : `${Math.round(val)} mm`;
         }
       });
       input.addEventListener("input", () => {
         const val = Number(input.value);
         if (!Number.isFinite(val)) return;
         if (valEl) {
-          valEl.textContent = key === "bayonetClear" ? `${val.toFixed(2)} mm` : `${Math.round(val)} mm`;
+          valEl.textContent =
+            key === "bayonetClear"
+              ? `${val.toFixed(2)} mm`
+              : key === "ombroAng"
+              ? `${Math.round(val)}°`
+              : `${Math.round(val)} mm`;
         }
         store.updateActivePart(
           (p) => {
@@ -1332,7 +1791,78 @@ export function createInspector(
     });
   };
 
+  const renderPartsTab = (part: PieceModel) => {
+    const otherParts = store.project.parts.filter((p) => p.id !== part.id);
+    const isLamp = part.category === "pendente" || part.category === "mesa" || part.category === "chao" || part.category === "arandela";
+    bodyEl.innerHTML = `
+      ${
+        isLamp
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Lighting &amp; Diffuser</h3></div>
+          ${
+            part.role === "difusor"
+              ? `
+            <div class="dm-two-col">
+              <label class="dm-field"><span>Sizing</span>
+                <select data-bind="difusorTam">
+                  <option value="auto">Auto match shade</option>
+                  <option value="manual">Manual profile</option>
+                </select>
+              </label>
+              <label class="dm-field"><span>Form</span>
+                <select data-bind="difusorForma">
+                  <option value="acompanha">Follow shade</option>
+                  <option value="cilindro">Cylinder</option>
+                  <option value="cone">Cone</option>
+                  <option value="bulbo">Bulb dome</option>
+                  <option value="livre">Free</option>
+                </select>
+              </label>
+            </div>
+          `
+              : ""
+          }
+          ${
+            part.category === "chao"
+              ? `<label class="dm-field"><span>LED tube length <strong data-val="rodLengthMm"></strong></span><input type="range" min="150" max="1500" step="25" data-bind="rodLengthMm" /></label>`
+              : ""
+          }
+          <label class="dm-field"><span>Top opening <strong data-val="topHole"></strong></span><input type="range" min="0" max="120" step="1" data-bind="topHole" /></label>
+          <label class="dm-field"><span>Base opening <strong data-val="baseHole"></strong></span><input type="range" min="0" max="120" step="1" data-bind="baseHole" /></label>
+        </section>
+      `
+          : ""
+      }
+
+      ${
+        part.category === "vaso" || part.role === "vaso"
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Planter &amp; Inner Pot</h3></div>
+          <label class="dm-inline-check"><input type="checkbox" data-bind="selfWatering" /><span>Self-watering reservoir</span></label>
+          <label class="dm-field dm-mt-2"><span>Inner pot clearance <strong data-val="poteFolga"></strong></span><input type="range" min="1" max="12" step="0.5" data-bind="poteFolga" /></label>
+        </section>
+      `
+          : ""
+      }
+
+      ${renderFeetSocketFitHtml(part, otherParts)}
+    `;
+
+    bindSelect("difusorTam", (p) => p.difusorTam ?? "auto", (p, v) => { p.difusorTam = v as PieceModel["difusorTam"]; });
+    bindSelect("difusorForma", (p) => p.difusorForma ?? "acompanha", (p, v) => { p.difusorForma = v as PieceModel["difusorForma"]; });
+    bindRange("rodLengthMm", (p) => p.rodLengthMm ?? 600, (v) => `${Math.round(v)} mm`, (p, v) => { p.rodLengthMm = v; });
+    bindRange("topHole", (p) => p.topHole, (v) => `${Math.round(v)} mm`, (p, v) => { p.topHole = v; });
+    bindRange("baseHole", (p) => p.baseHole, (v) => `${Math.round(v)} mm`, (p, v) => { p.baseHole = v; });
+    bindCheckbox("selfWatering", (p) => p.selfWatering, (p, c) => { p.selfWatering = c; });
+    bindRange("poteFolga", (p) => p.poteFolga ?? 4, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.poteFolga = v; });
+    bindFeetSocketFit(part);
+  };
+
   const renderMaterialTab = (part: PieceModel) => {
+    const activeLight = part.sceneLight ?? "estudio";
+    const marcaCount = part.marcaContours?.length ?? 0;
     bodyEl.innerHTML = `
       <section class="dm-card">
         <div class="dm-card-head"><h3>${i18n("Material")}</h3></div>
@@ -1376,6 +1906,30 @@ export function createInspector(
           <input type="color" value="${escapeHtml(part.color)}" data-color-picker />
         </label>
       </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>Scene Light</h3></div>
+        <div class="dm-pill-grid">
+          ${SCENE_LIGHTS.map(
+            (l) => `
+            <button type="button" class="dm-chip-btn ${activeLight === l.id ? "is-active" : ""}" data-scene-light="${l.id}">${escapeHtml(l.label)}</button>
+          `
+          ).join("")}
+        </div>
+        <div class="dm-btn-row dm-mt-2">
+          <button type="button" class="dm-btn dm-btn-secondary" data-action="save-photo">Save product photo</button>
+        </div>
+      </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>My Mark (Bottom Stamp SVG)</h3></div>
+        <p class="dm-muted">${marcaCount > 0 ? `Loaded ${marcaCount} SVG vector path${marcaCount === 1 ? "" : "s"} for bottom relief stamp.` : "Upload your logo SVG to emboss your mark on the base."}</p>
+        <input type="file" accept=".svg,image/svg+xml" data-file-marca hidden />
+        <div class="dm-btn-row">
+          <button type="button" class="dm-btn dm-btn-secondary" data-action="upload-marca">Upload .svg</button>
+          ${marcaCount > 0 ? `<button type="button" class="dm-btn dm-btn-ghost" data-action="clear-marca">Clear mark</button>` : ""}
+        </div>
+      </section>
     `;
 
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-material-id]").forEach((btn) => {
@@ -1404,14 +1958,60 @@ export function createInspector(
       });
     });
 
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-scene-light]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.sceneLight as SceneLightPreset;
+        store.updateActivePart({ sceneLight: preset }, { sliceDirty: false });
+        callbacks.onSetSceneLight?.(preset);
+      });
+    });
+
+    bodyEl.querySelector<HTMLButtonElement>('[data-action="save-photo"]')?.addEventListener("click", () => {
+      callbacks.onSavePhoto?.();
+    });
+
+    const marcaInput = bodyEl.querySelector<HTMLInputElement>("[data-file-marca]");
+    bodyEl.querySelector<HTMLButtonElement>('[data-action="upload-marca"]')?.addEventListener("click", () => {
+      if (marcaInput) {
+        marcaInput.value = "";
+        marcaInput.click();
+      }
+    });
+    marcaInput?.addEventListener("change", async () => {
+      const file = marcaInput.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const contours = parseSvgToMarcaContours(text);
+        if (contours.length === 0) {
+          callbacks.onNotify?.("No vector paths found in SVG", "error");
+          return;
+        }
+        store.updateActivePart({ marcaContours: contours });
+        callbacks.onNotify?.(`Bottom mark loaded (${contours.length} contour${contours.length === 1 ? "" : "s"})`);
+      } catch (err) {
+        callbacks.onNotify?.(
+          err instanceof Error ? err.message : "Failed to parse SVG mark",
+          "error"
+        );
+      }
+    });
+    bodyEl.querySelector<HTMLButtonElement>('[data-action="clear-marca"]')?.addEventListener("click", () => {
+      store.updateActivePart({ marcaContours: undefined });
+    });
+
     const picker = bodyEl.querySelector<HTMLInputElement>("[data-color-picker]");
     liveSyncFns.push(() => {
       const cur = store.getActivePart();
+      const light = cur.sceneLight ?? "estudio";
       bodyEl.querySelectorAll<HTMLButtonElement>("[data-material-id]").forEach((btn) => {
         btn.classList.toggle("is-active", btn.dataset.materialId === cur.material);
       });
       bodyEl.querySelectorAll<HTMLButtonElement>("[data-finish-id]").forEach((btn) => {
         btn.classList.toggle("is-active", btn.dataset.finishId === cur.finish);
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-scene-light]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.sceneLight === light);
       });
       if (picker && document.activeElement !== picker) {
         picker.value = cur.color;
@@ -1425,13 +2025,185 @@ export function createInspector(
     });
   };
 
+  const renderGcodeWorkspacePanel = (part: PieceModel) => {
+    const slicer = store.project.slicer;
+    const spiralCheck = isSpiralAllowedForPart(part);
+    bodyEl.innerHTML = `
+      <section class="dm-card">
+        <div class="dm-card-head">
+          <h3>Toolpath Effect</h3>
+          <span class="dm-badge-free">16 Unlocked</span>
+        </div>
+        <div class="dm-pill-grid">
+          ${NOZZLE_EFFECTS.map(
+            (n) => `
+            <button type="button" class="dm-chip-btn ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">${escapeHtml(n.label)}</button>
+          `
+          ).join("")}
+        </div>
+      </section>
+
+      ${
+        part.npTex !== "none"
+          ? `
+        <section class="dm-card">
+          <div class="dm-card-head"><h3>Wave Crest &amp; Geometry</h3></div>
+          <div class="dm-wave-slot" data-wave-slot title="Drag to shape wave frequency &amp; depth">
+            ${buildWaveCrestSvg(part)}
+          </div>
+          <label class="dm-field dm-mt-2"><span>Depth <strong data-val="npDepth"></strong></span><input type="range" min="0.2" max="6" step="0.1" data-bind="npDepth" /></label>
+          <label class="dm-field"><span>Frequency <strong data-val="npFreq"></strong></span><input type="range" min="4" max="48" step="1" data-bind="npFreq" /></label>
+          <label class="dm-field"><span>Z wave amplitude <strong data-val="npZ"></strong></span><input type="range" min="0" max="4" step="0.1" data-bind="npZ" /></label>
+          <div class="dm-two-col">
+            <label class="dm-field"><span>Vertical cell <strong data-val="npVCell"></strong></span><input type="range" min="1" max="12" step="1" data-bind="npVCell" /></label>
+            <label class="dm-field"><span>Phase shift <strong data-val="npOffset"></strong></span><input type="range" min="-1" max="1" step="0.05" data-bind="npOffset" /></label>
+          </div>
+          <div class="dm-two-col">
+            <label class="dm-field"><span>Distortion <strong data-val="npDistorcao"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="npDistorcao" /></label>
+            <label class="dm-field"><span>Drift <strong data-val="npDrift"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="npDrift" /></label>
+          </div>
+          <div class="dm-two-col">
+            <label class="dm-field"><span>Flow mod <strong data-val="npFlowMod"></strong></span><input type="range" min="0.4" max="1.6" step="0.05" data-bind="npFlowMod" /></label>
+            <label class="dm-field"><span>Weld boost <strong data-val="npFlowSolda"></strong></span><input type="range" min="0.8" max="2.0" step="0.05" data-bind="npFlowSolda" /></label>
+          </div>
+          <label class="dm-inline-check"><input type="checkbox" data-bind="laceFade" /><span>Taper effect near base &amp; rim</span></label>
+        </section>
+      `
+          : ""
+      }
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>Quality &amp; Print Path</h3></div>
+        <div class="dm-pill-grid">
+          <button type="button" class="dm-chip-btn ${slicer.vaseMode === "spiral" ? "is-active" : ""}" data-vase-mode="spiral" ${!spiralCheck.allowed ? "disabled" : ""}>${i18n("Spiral Vase")}</button>
+          <button type="button" class="dm-chip-btn ${slicer.vaseMode === "normal" ? "is-active" : ""}" data-vase-mode="normal">${i18n("Normal Mode")}</button>
+        </div>
+        <label class="dm-field dm-mt-2"><span>${i18n("Layer height")} <strong data-slicer-val="layerH"></strong></span><input type="range" min="0.08" max="0.6" step="0.02" data-slicer="layerH" /></label>
+        <label class="dm-field"><span>Wall width <strong data-slicer-val="wallWidthMm"></strong></span><input type="range" min="0.3" max="1.8" step="0.05" data-slicer="wallWidthMm" /></label>
+        <label class="dm-field"><span>Print speed <strong data-slicer-val="printSpeedMmS"></strong></span><input type="range" min="20" max="350" step="5" data-slicer="printSpeedMmS" /></label>
+        <div class="dm-check-row">
+          <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="varLayer" ${slicer.varLayer ? "checked" : ""} /><span>Adaptive height</span></label>
+          <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="boldLayers" ${slicer.boldLayers ? "checked" : ""} /><span>Bold layers</span></label>
+        </div>
+      </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>Strength</h3></div>
+        <div class="dm-pill-grid">
+          <button type="button" class="dm-chip-btn ${slicer.wallMode === "standard" ? "is-active" : ""}" data-wall-mode="standard">Standard wall</button>
+          <button type="button" class="dm-chip-btn ${slicer.wallMode === "corrugada" ? "is-active" : ""}" data-wall-mode="corrugada">Double wavy</button>
+        </div>
+        <label class="dm-field dm-mt-2"><span>Floor layers <strong data-slicer-val="floorLayers"></strong></span><input type="range" min="1" max="8" step="1" data-slicer="floorLayers" /></label>
+        ${
+          slicer.vaseMode === "normal" || !spiralCheck.allowed
+            ? `
+          <label class="dm-field"><span>Perimeters <strong data-slicer-val="perimeters"></strong></span><input type="range" min="1" max="8" step="1" data-slicer="perimeters" /></label>
+          <label class="dm-field"><span>Infill (%) <strong data-slicer-val="fillDensity"></strong></span><input type="range" min="0" max="100" step="5" data-slicer="fillDensity" /></label>
+          <label class="dm-field"><span>Top/Bottom layers <strong data-slicer-val="topBottomLayers"></strong></span><input type="range" min="1" max="10" step="1" data-slicer="topBottomLayers" /></label>
+        `
+            : ""
+        }
+      </section>
+    `;
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-np-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateActivePart({ npTex: btn.dataset.npChip as NozzleEffectType });
+      });
+    });
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-vase-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateSlicer({ vaseMode: btn.dataset.vaseMode as "spiral" | "normal" });
+      });
+    });
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-wall-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateSlicer({ wallMode: btn.dataset.wallMode as "standard" | "corrugada" });
+      });
+    });
+    bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        const key = chk.dataset.slicerBool as "varLayer" | "boldLayers";
+        store.updateSlicer({ [key]: chk.checked } as Partial<SlicerConfig>);
+      });
+    });
+
+    // Interactive Wave Crest SVG pointer dragging
+    const waveSlot = bodyEl.querySelector<HTMLElement>("[data-wave-slot]");
+    if (waveSlot) {
+      let dragging = false;
+      const applyPointer = (ev: PointerEvent) => {
+        const rect = waveSlot.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const tx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+        const ty = Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height));
+        const nextFreq = Math.round(4 + tx * 44);
+        const nextDepth = Number((0.2 + ty * 5.8).toFixed(1));
+        store.updateActivePart(
+          { npFreq: nextFreq, npDepth: nextDepth },
+          { coalesceKey: "wave-svg-drag" }
+        );
+      };
+      waveSlot.addEventListener("pointerdown", (ev) => {
+        dragging = true;
+        waveSlot.setPointerCapture?.(ev.pointerId);
+        applyPointer(ev);
+      });
+      waveSlot.addEventListener("pointermove", (ev) => {
+        if (!dragging) return;
+        applyPointer(ev);
+      });
+      waveSlot.addEventListener("pointerup", () => {
+        dragging = false;
+      });
+    }
+
+    bindRange("npDepth", (p) => p.npDepth, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.npDepth = v; });
+    bindRange("npFreq", (p) => p.npFreq, (v) => String(Math.round(v)), (p, v) => { p.npFreq = Math.round(v); });
+    bindRange("npZ", (p) => p.npZ, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.npZ = v; });
+    bindRange("npVCell", (p) => p.npVCell, (v) => String(Math.round(v)), (p, v) => { p.npVCell = Math.round(v); });
+    bindRange("npOffset", (p) => p.npOffset, (v) => v.toFixed(2), (p, v) => { p.npOffset = v; });
+    bindRange("npDistorcao", (p) => p.npDistorcao ?? 0, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.npDistorcao = v; });
+    bindRange("npDrift", (p) => p.npDrift ?? 0, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.npDrift = v; });
+    bindRange("npFlowMod", (p) => p.npFlowMod, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowMod = v; });
+    bindRange("npFlowSolda", (p) => p.npFlowSolda, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowSolda = v; });
+    bindCheckbox("laceFade", (p) => Boolean(p.laceFade), (p, c) => { p.laceFade = c; });
+
+    bindSlicerRange("layerH", () => store.project.slicer.layerH, (v) => `${v.toFixed(2)} mm`, () => {});
+    bindSlicerRange("wallWidthMm", () => store.project.slicer.wallWidthMm, (v) => `${v.toFixed(2)} mm`, () => {});
+    bindSlicerRange("printSpeedMmS", () => store.project.slicer.printSpeedMmS, (v) => `${Math.round(v)} mm/s`, () => {});
+    bindSlicerRange("floorLayers", () => store.project.slicer.floorLayers, (v) => String(Math.round(v)), () => {});
+    bindSlicerRange("perimeters", () => store.project.slicer.perimeters, (v) => String(Math.round(v)), () => {});
+    bindSlicerRange("fillDensity", () => store.project.slicer.fillDensity, (v) => `${Math.round(v)}%`, () => {});
+    bindSlicerRange("topBottomLayers", () => store.project.slicer.topBottomLayers, (v) => String(Math.round(v)), () => {});
+  };
+
   const renderSlicerTab = (part: PieceModel) => {
     const slicer = store.project.slicer;
     const allPrinters = [...BUILTIN_PRINTERS, ...store.prefs.customPrinters];
     const allFilaments = [...BUILTIN_FILAMENTS, ...store.prefs.customFilaments];
+    const printer = resolvePrinterConfig(slicer.printerId, store.prefs.customPrinters);
+    const filament = resolveFilamentConfig(slicer.filamentId, store.prefs.customFilaments);
     const spiralCheck = isSpiralAllowedForPart(part);
+    const verdict = evaluateSlicerVerdict({
+      part,
+      parts: store.project.parts,
+      config: slicer,
+      slice: store.lastSlice,
+      printer,
+      filament,
+    });
+    const hasBrim = (slicer.brimWidthMm ?? 0) > 0;
 
     bodyEl.innerHTML = `
+      <section class="dm-verdict-banner is-${verdict.status}" data-slicer-verdict>
+        <div class="dm-verdict-head">
+          <strong>${escapeHtml(verdict.label)}</strong>
+          <button type="button" class="dm-link-btn" data-action="suggest-ideal">Suggest ideal for this piece</button>
+        </div>
+        ${verdict.reasons.length > 0 ? `<p class="dm-verdict-reason">${escapeHtml(verdict.reasons[0].text)}</p>` : ""}
+      </section>
+
       <section class="dm-card">
         <div class="dm-card-head">
           <h3>Machine &amp; Filament</h3>
@@ -1448,7 +2220,7 @@ export function createInspector(
         <label class="dm-field">
           <span>${i18n("Nozzle")}</span>
           <select data-slicer-select="nozzleMm">
-            ${[0.4, 0.6, 0.8, 1.0].map((d) => `<option value="${d}">${d.toFixed(1)} mm</option>`).join("")}
+            ${[0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.0].map((d) => `<option value="${d}">${d.toFixed(1)} mm</option>`).join("")}
           </select>
         </label>
 
@@ -1510,8 +2282,17 @@ export function createInspector(
       </section>
 
       <section class="dm-card">
-        <div class="dm-card-head"><h3>Retraction, Pause &amp; Extrusion</h3></div>
-        <div class="dm-two-col">
+        <div class="dm-card-head"><h3>Adhesion, Pause &amp; Extrusion</h3></div>
+        <div class="dm-check-row">
+          <label class="dm-inline-check"><input type="checkbox" data-slicer-check="brimEnabled" ${hasBrim ? "checked" : ""} /><span>Brim</span></label>
+          <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="skirtEnabled" ${slicer.skirtEnabled !== false ? "checked" : ""} /><span>Skirt purge loop</span></label>
+        </div>
+        ${
+          hasBrim
+            ? `<label class="dm-field dm-mt-2"><span>Brim width <strong data-slicer-val="brimWidthMm"></strong></span><input type="range" min="2" max="20" step="1" data-slicer="brimWidthMm" /></label>`
+            : ""
+        }
+        <div class="dm-two-col dm-mt-2">
           <label class="dm-field"><span>Retraction <strong data-slicer-val="retractMm"></strong></span><input type="range" min="0" max="8" step="0.1" data-slicer="retractMm" /></label>
           <label class="dm-field"><span>Z-hop <strong data-slicer-val="zHopMm"></strong></span><input type="range" min="0" max="5" step="0.05" data-slicer="zHopMm" /></label>
         </div>
@@ -1521,11 +2302,31 @@ export function createInspector(
       </section>
 
       <section class="dm-card">
-        <div class="dm-card-head"><h3>Estimates</h3></div>
+        <div class="dm-card-head">
+          <h3>Custom Start / End G-code</h3>
+          <span class="dm-badge-free">Free</span>
+        </div>
+        <label class="dm-field">
+          <span>Start G-code</span>
+          <textarea class="dm-gcode-area" rows="3" placeholder="Uses printer default start G-code when empty" data-slicer-text="customStartGcode">${escapeHtml(slicer.customStartGcode ?? "")}</textarea>
+        </label>
+        <label class="dm-field">
+          <span>End G-code</span>
+          <textarea class="dm-gcode-area" rows="3" placeholder="Uses printer default end G-code when empty" data-slicer-text="customEndGcode">${escapeHtml(slicer.customEndGcode ?? "")}</textarea>
+        </label>
+      </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head"><h3>Estimates &amp; Downloads</h3></div>
         <div class="dm-estimates-grid" data-slicer-estimates></div>
         <div class="dm-btn-row dm-mt-2">
-          <button type="button" class="dm-btn dm-btn-secondary" data-action="open-notes">${i18n("Print Notes")}</button>
-          <button type="button" class="dm-btn dm-btn-primary" data-action="open-export-from-slicer">${i18n("Export")}</button>
+          <button type="button" class="dm-btn dm-btn-primary" data-direct-dl="gcode">Download .gcode</button>
+          <button type="button" class="dm-btn dm-btn-secondary" data-direct-dl="gcode.3mf">.gcode.3mf</button>
+          <button type="button" class="dm-btn dm-btn-secondary" data-direct-dl="stl">Solid STL</button>
+        </div>
+        <div class="dm-btn-row dm-mt-2">
+          <button type="button" class="dm-btn dm-btn-ghost" data-action="open-notes">${i18n("Print Notes")}</button>
+          <button type="button" class="dm-btn dm-btn-ghost" data-action="open-export-from-slicer">${i18n("Export")} options…</button>
         </div>
       </section>
     `;
@@ -1587,13 +2388,26 @@ export function createInspector(
       store.updateSlicer({ wallMode: corrugadaChk.checked ? "corrugada" : "standard" });
     });
 
+    const brimChk = bodyEl.querySelector<HTMLInputElement>('[data-slicer-check="brimEnabled"]');
+    brimChk?.addEventListener("change", () => {
+      store.updateSlicer({ brimWidthMm: brimChk.checked ? 5 : 0 });
+    });
+
+    bodyEl.querySelectorAll<HTMLTextAreaElement>("[data-slicer-text]").forEach((ta) => {
+      ta.addEventListener("input", () => {
+        const key = ta.dataset.slicerText as "customStartGcode" | "customEndGcode";
+        store.updateSlicer({ [key]: ta.value }, { coalesceKey: `slicer-${key}` });
+      });
+    });
+
     bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
       chk.addEventListener("change", () => {
         const key = chk.dataset.slicerBool as
           | "varLayer"
           | "overhangSlowdown"
           | "boldLayers"
-          | "relativeE";
+          | "relativeE"
+          | "skirtEnabled";
         store.updateSlicer({ [key]: chk.checked } as Partial<SlicerConfig>);
       });
     });
@@ -1608,13 +2422,17 @@ export function createInspector(
       if (corrugadaChk) {
         corrugadaChk.checked = curSlicer.wallMode === "corrugada";
       }
+      if (brimChk) {
+        brimChk.checked = (curSlicer.brimWidthMm ?? 0) > 0;
+      }
       bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
         const key = chk.dataset.slicerBool as
           | "varLayer"
           | "overhangSlowdown"
           | "boldLayers"
-          | "relativeE";
-        chk.checked = Boolean(curSlicer[key]);
+          | "relativeE"
+          | "skirtEnabled";
+        chk.checked = key === "skirtEnabled" ? curSlicer.skirtEnabled !== false : Boolean(curSlicer[key]);
       });
       bodyEl.querySelectorAll<HTMLButtonElement>("[data-vase-mode]").forEach((btn) => {
         const mode = btn.dataset.vaseMode as "spiral" | "normal";
@@ -1642,6 +2460,7 @@ export function createInspector(
     bindSlicerRange("fanPercent", () => store.project.slicer.fanPercent, (v) => `${Math.round(v)}%`, () => {});
     bindSlicerRange("retractMm", () => store.project.slicer.retractMm, (v) => `${v.toFixed(1)} mm`, () => {});
     bindSlicerRange("zHopMm", () => store.project.slicer.zHopMm, (v) => `${v.toFixed(2)} mm`, () => {});
+    bindSlicerRange("brimWidthMm", () => store.project.slicer.brimWidthMm ?? 5, (v) => `${Math.round(v)} mm`, () => {});
 
     const pauseInput = bodyEl.querySelector<HTMLInputElement>('[data-slicer="pauseAtZ"]');
     const pauseValEl = bodyEl.querySelector<HTMLElement>('[data-slicer-val="pauseAtZ"]');
@@ -1671,6 +2490,22 @@ export function createInspector(
 
     bodyEl.querySelector<HTMLButtonElement>('[data-action="open-presets"]')?.addEventListener("click", () => {
       callbacks.onOpenPresets?.();
+    });
+    bodyEl.querySelector<HTMLButtonElement>('[data-action="suggest-ideal"]')?.addEventListener("click", () => {
+      const suggestion = suggestIdealSlicerSettings(
+        store.getActivePart(),
+        store.project.slicer,
+        resolvePrinterConfig(store.project.slicer.printerId, store.prefs.customPrinters),
+        resolveFilamentConfig(store.project.slicer.filamentId, store.prefs.customFilaments)
+      );
+      store.updateSlicer(suggestion.patch);
+      callbacks.onNotify?.(suggestion.reason);
+    });
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-direct-dl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fmt = btn.dataset.directDl as "gcode" | "gcode.3mf" | "stl";
+        callbacks.onDirectDownload?.(fmt);
+      });
     });
     bodyEl.querySelector<HTMLButtonElement>('[data-action="open-notes"]')?.addEventListener("click", () => {
       store.setView("notes");
@@ -1725,7 +2560,14 @@ export function createInspector(
     applyCardFolding();
   };
 
+  const tabsWrap = container.querySelector<HTMLElement>(".dm-inspector-tabs");
+
   const refresh = () => {
+    const inGcodeMode = store.workspaceMode === "gcode";
+    if (tabsWrap) {
+      tabsWrap.hidden = inGcodeMode;
+    }
+
     for (const btn of tabBtns) {
       const tab = btn.dataset.inspectorTab as InspectorTab;
       const active = store.activeInspectorTab === tab;
@@ -1734,6 +2576,7 @@ export function createInspector(
       const labels: Record<InspectorTab, string> = {
         shape: i18n("Shape"),
         relief: i18n("Relief"),
+        parts: i18n("Parts"),
         material: i18n("Material"),
         slicer: i18n("Slicer"),
       };
@@ -1750,19 +2593,26 @@ export function createInspector(
     disposeEditors();
     const part = store.getActivePart();
 
-    switch (store.activeInspectorTab) {
-      case "shape":
-        renderShapeTab(part);
-        break;
-      case "relief":
-        renderReliefTab(part);
-        break;
-      case "material":
-        renderMaterialTab(part);
-        break;
-      case "slicer":
-        renderSlicerTab(part);
-        break;
+    if (inGcodeMode) {
+      renderGcodeWorkspacePanel(part);
+    } else {
+      switch (store.activeInspectorTab) {
+        case "shape":
+          renderShapeTab(part);
+          break;
+        case "relief":
+          renderReliefTab(part);
+          break;
+        case "parts":
+          renderPartsTab(part);
+          break;
+        case "material":
+          renderMaterialTab(part);
+          break;
+        case "slicer":
+          renderSlicerTab(part);
+          break;
+      }
     }
     applyCardFolding();
     syncLiveValuesWithoutRebuild();

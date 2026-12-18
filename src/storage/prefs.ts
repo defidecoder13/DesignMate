@@ -96,6 +96,7 @@ export function createDefaultPrefs(langOverride?: Lang): UserPrefs {
     customFilaments: [],
     defaultPrinterId: "bambu-p1s",
     defaultFilamentId: "generic-pla",
+    followTaste: true,
   };
 }
 
@@ -127,6 +128,8 @@ function normalizePrefs(raw: unknown, fallbackLang: Lang): UserPrefs {
       raw.defaultFilamentId.length > 0
         ? raw.defaultFilamentId
         : defaults.defaultFilamentId,
+    followTaste:
+      typeof raw.followTaste === "boolean" ? raw.followTaste : true,
   };
 }
 

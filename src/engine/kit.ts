@@ -819,5 +819,159 @@ export function createFamilyAssembly(family: PieceFamily): PieceModel[] {
 
       return [mod, ring, rod];
     }
+
+    case "painel": {
+      const tileId = makeId("painel-tile");
+      const clipId = makeId("painel-clipe");
+      const tile = createDefaultPart({
+        id: tileId,
+        category: "painel",
+        role: "painel",
+        presetId: "cilindro",
+        name: t("Wall panel"),
+        height: 14,
+        maxDiameter: 200,
+        accDepth: 200,
+        plateThick: 6,
+        painelDesenho: "padrao",
+        painelPadrao: "fibonacci",
+        painelForma: "circulo",
+        painelEfeito: "relevo",
+        painelCols: 3,
+        painelRows: 3,
+        painelQuantidade: 0.35,
+        painelAltura: 14,
+        painelJuncao: "aba",
+        painelFixa: "fita",
+        socket: false,
+        color: "#e6e1d6",
+      });
+      const clip = createDefaultPart({
+        id: clipId,
+        category: "painel",
+        role: "clipe",
+        presetId: "cilindro",
+        name: "Joint Clip",
+        height: 48,
+        maxDiameter: 18,
+        plateThick: 4,
+        socket: false,
+        color: "#d4cec2",
+        fit: {
+          to: tileId,
+          role: "none",
+          joinType: "colar",
+          bayonetDia: 18,
+          bayonetPins: 2,
+          bayonetClear: 0.25,
+          bayonetWeb: "disco",
+        },
+      });
+      return [tile, clip];
+    }
+
+    case "chao": {
+      const baseId = makeId("chao-base");
+      const plugId = makeId("chao-tampa");
+      const tubeId = makeId("chao-tubo");
+      const shadeId = makeId("chao-cupula");
+
+      const base = createDefaultPart({
+        id: baseId,
+        category: "chao",
+        role: "base",
+        presetId: "peTotem",
+        name: "Weighted Base",
+        chao: true,
+        height: 110,
+        maxDiameter: 210,
+        bottomOpen: false,
+        topClosed: false,
+        socket: true,
+        socketKind: "LED",
+        socketWhere: "bottom",
+        socketDia: 26,
+        ledD: 26,
+        color: "#2c2e33",
+        fit: {
+          to: shadeId,
+          role: "male",
+          joinType: "bayonet",
+          bayonetDia: 52,
+          bayonetPins: 3,
+          bayonetClear: 0.3,
+          bayonetWeb: "anel",
+        },
+      });
+      const plug = createDefaultPart({
+        id: plugId,
+        category: "chao",
+        role: "tampa",
+        presetId: "cilindro",
+        name: "Sand Plug",
+        chao: true,
+        height: 18,
+        maxDiameter: 86,
+        socket: false,
+        color: "#2c2e33",
+        fit: {
+          to: baseId,
+          role: "male",
+          joinType: "press",
+          bayonetDia: 48,
+          bayonetPins: 3,
+          bayonetClear: 0.25,
+          bayonetWeb: "disco",
+        },
+      });
+      const tube = createDefaultPart({
+        id: tubeId,
+        category: "chao",
+        role: "tubo",
+        presetId: "cilindro",
+        name: "LED Tube",
+        chao: true,
+        height: 220,
+        maxDiameter: 26,
+        ledD: 26,
+        rodLengthMm: 220,
+        socket: false,
+        color: "#e6e1d6",
+        fit: {
+          to: baseId,
+          role: "none",
+          joinType: "colar",
+          bayonetDia: 26,
+          bayonetPins: 2,
+          bayonetClear: 0.3,
+          bayonetWeb: "anel",
+        },
+      });
+      const shade = createDefaultPart({
+        id: shadeId,
+        category: "chao",
+        role: "cupula",
+        presetId: "chFita",
+        name: "Floor Shade",
+        chao: true,
+        height: 260,
+        maxDiameter: 190,
+        twist: 160,
+        bottomOpen: true,
+        topClosed: false,
+        socket: false,
+        color: "#ece6da",
+        fit: {
+          to: baseId,
+          role: "female",
+          joinType: "bayonet",
+          bayonetDia: 52,
+          bayonetPins: 3,
+          bayonetClear: 0.3,
+          bayonetWeb: "anel",
+        },
+      });
+      return [base, plug, tube, shade];
+    }
   }
 }

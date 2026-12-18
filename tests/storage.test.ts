@@ -480,6 +480,11 @@ describe("local persistence (IndexedDB + localStorage)", () => {
         bayonetClear: 0.35,
         bayonetWeb: "anel",
         bayonetTop: false,
+        bayonetAuto: true,
+        lockClearance: 0,
+        threadPitch: 5,
+        ombroAng: 45,
+        saia: false,
       });
 
       const slicer = res.project.state.slicer;

@@ -689,7 +689,11 @@ export function exportGcodeText(
     "G92 E0",
     "",
     "; --- Start G-code ---",
-    substituteGcodeMacros(printer.startGcode, printer, cfg),
+    substituteGcodeMacros(
+      cfg.customStartGcode?.trim() ? cfg.customStartGcode : printer.startGcode,
+      printer,
+      cfg
+    ),
     cfg.relativeE ? "M83 ; ensure relative extrusion" : "M82 ; ensure absolute extrusion",
     "G92 E0",
     "",
@@ -823,7 +827,13 @@ export function exportGcodeText(
 
   lines.push("");
   lines.push("; --- End G-code ---");
-  lines.push(substituteGcodeMacros(printer.endGcode, printer, cfg));
+  lines.push(
+    substituteGcodeMacros(
+      cfg.customEndGcode?.trim() ? cfg.customEndGcode : printer.endGcode,
+      printer,
+      cfg
+    )
+  );
   lines.push("");
 
   return lines.join("\n");

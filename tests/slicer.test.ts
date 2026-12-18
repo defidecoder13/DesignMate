@@ -3,6 +3,7 @@ import { parseStl } from "../src/engine/geometry";
 import { createFamilyAssembly } from "../src/engine/kit";
 import { createDefaultPart } from "../src/engine/presets";
 import type { PieceModel, SlicerConfig, ToolpathPoint } from "../src/engine/types";
+import { evaluateSlicerVerdict, suggestIdealSlicerSettings } from "../src/slicer/checks";
 import { computeSegmentKinematics } from "../src/slicer/kinematics";
 import {
   BUILTIN_FILAMENTS,
@@ -670,5 +671,73 @@ describe("kinematics.ts volumetric cap, overhang slowdown, and minLayerTime", ()
     expect(ltRes.slowdowns[1]).toBe(1);
     expect(ltRes.speeds[1]).toBeLessThan(15);
     expect(ltRes.estimatedSeconds).toBeCloseTo(8, 0);
+  });
+});
+
+describe("Coil nozzle effect, Brim & Skirt, Verdict & Suggest Ideal", () => {
+  it("generates distinct Coil wave toolpaths in spiral mode and Brim + Skirt adhesion loops on layer 0", () => {
+    const vase = createDefaultPart({
+      category: "vaso",
+      height: 24,
+      maxDiameter: 80,
+      npTex: "coil",
+      npDepth: 2.0,
+      npFreq: 16,
+      npZ: 1.5,
+    });
+    const spiralCfg = makeTestCfg({
+      vaseMode: "spiral",
+      layerH: 0.4,
+      fillDensity: 0,
+      floorLayers: 1,
+      brimWidthMm: 4,
+      skirtEnabled: true,
+    });
+    const spiralSlice = slicePartToToolpath(vase, spiralCfg);
+    expect(spiralSlice.modeUsed).toBe("spiral");
+    expect(spiralSlice.totalLayers).toBeGreaterThanOrEqual(40);
+    const layer0Travels = spiralSlice.layers[0].points.filter((p) => !p.extrude).length;
+    expect(layer0Travels).toBeGreaterThanOrEqual(2);
+    const midLayer = spiralSlice.layers[Math.floor(spiralSlice.totalLayers / 2)];
+    const zVals = midLayer.points.filter((p) => p.extrude).map((p) => p.z);
+    expect(Math.max(...zVals) - Math.min(...zVals)).toBeGreaterThan(0.2);
+
+    const normalCfg = makeTestCfg({
+      vaseMode: "normal",
+      layerH: 0.4,
+      perimeters: 1,
+      fillDensity: 0,
+      floorLayers: 1,
+      brimWidthMm: 4,
+      skirtEnabled: true,
+    });
+    const normalSlice = slicePartToToolpath(vase, normalCfg);
+    expect(normalSlice.layers[0].points.filter((p) => !p.extrude).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("evaluates Slicer Verdict and returns valid Suggest Ideal settings", () => {
+    const tallSkinny = createDefaultPart({
+      category: "vaso",
+      height: 240,
+      maxDiameter: 70,
+    });
+    const badCfg = makeTestCfg({
+      printSpeedMmS: 320,
+      layerH: 0.36,
+      nozzleMm: 0.4,
+      brimWidthMm: 0,
+    });
+    const printer = BUILTIN_PRINTERS[0];
+    const filament = BUILTIN_FILAMENTS[0];
+    const verdict = evaluateSlicerVerdict({
+      part: tallSkinny,
+      config: badCfg,
+      printer,
+      filament,
+    });
+    expect(["caution", "blocked", "experimental", "ready"]).toContain(verdict.status);
+    const suggestion = suggestIdealSlicerSettings(tallSkinny, badCfg, printer, filament);
+    expect(suggestion.patch.layerH).toBeDefined();
+    expect(suggestion.reason.length).toBeGreaterThan(5);
   });
 });

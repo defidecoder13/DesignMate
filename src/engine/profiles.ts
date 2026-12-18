@@ -293,6 +293,31 @@ export function evalSectionRadius(
     case "circle":
       return 1;
 
+    case "polygon": {
+      const sides = Math.max(3, Math.round(params.sides ?? 6));
+      const step = (Math.PI * 2) / sides;
+      const half = step * 0.5;
+      const a = (((theta + phase) % step) + step) % step - half;
+      const cosA = Math.max(0.15, Math.cos(a));
+      return clamp(Math.cos(half) / cosA, 0.25, 1.35);
+    }
+
+    case "engrenagem": {
+      const teeth = Math.max(4, Math.round(params.sides ?? 12));
+      const amp = clamp(params.amp ?? 0.16, 0.02, 0.48);
+      const u = ((((theta + phase) * teeth) / (Math.PI * 2)) % 1 + 1) % 1;
+      const tooth = u < 0.42 ? 1 : u < 0.5 ? 1 - (u - 0.42) / 0.08 : u < 0.92 ? 0 : (u - 0.92) / 0.08;
+      return clamp(1 - amp * (1 - tooth), 0.1, 1.4);
+    }
+
+    case "gota": {
+      const amp = clamp(params.amp ?? 0.3, 0.05, 0.6);
+      const c = Math.cos(theta + phase);
+      const pinch = c > 0 ? 1 + amp * 0.35 * Math.pow(c, 3) : 1 - amp * 0.25 * Math.pow(-c, 1.2);
+      const lobe = 1 - amp * 0.28 * Math.pow(Math.sin(theta + phase), 2);
+      return clamp((pinch * lobe) / (1 + amp * 0.35), 0.15, 1.35);
+    }
+
     case "superellipse": {
       const n = clamp(params.exponent ?? 4, 0.4, 24);
       const aspect = clamp(params.aspect ?? 1, 0.25, 4);

@@ -352,7 +352,7 @@ describe("surprise engine & taste learning", () => {
     expect(vaseVariant.bottomOpen).toBe(true);
     expect(vaseVariant.selfWatering).toBe(false);
 
-    // First rng value 0.58 picks ALL_FAMILIES[3] === "acessorio"
+    // First rng value 0.40 picks ALL_FAMILIES[3] === "acessorio" with 8 families
     const selfWateringPot = createDefaultPart({
       category: "acessorio",
       role: "acessorio",
@@ -360,7 +360,7 @@ describe("surprise engine & taste learning", () => {
       selfWatering: true,
     });
     let accIdx = 0;
-    const accSameFamilyRng = () => (accIdx++ === 0 ? 0.58 : 0.42);
+    const accSameFamilyRng = () => (accIdx++ === 0 ? 0.40 : 0.42);
     const accVariant = generateSurpriseVariation(selfWateringPot, taste, {
       lockFamily: false,
       rng: accSameFamilyRng,

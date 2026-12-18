@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { planWallGrid, evalWallPanelStats, buildWallPanelGeometry } from "../src/engine/painel";
 import {
   createDefaultPart,
   FAMILY_PROFILES,
@@ -33,6 +34,8 @@ describe("STARTER_PROFILES and FAMILY_PROFILES", () => {
       "acessorio",
       "arandela",
       "modular",
+      "painel",
+      "chao",
     ];
     expect(Object.keys(FAMILY_PROFILES).sort()).toEqual([...expectedFamilies].sort());
 
@@ -317,5 +320,45 @@ describe("profileToSvgPath", () => {
     expect(path.endsWith("Z")).toBe(true);
     expect(path.includes("NaN")).toBe(false);
     expect(path.includes("Infinity")).toBe(false);
+  });
+});
+
+describe("Wall panel (painel) & extended sections", () => {
+  it("plans wall grids, computes panel cut stats, and builds closed panel geometry", () => {
+    const panel = createDefaultPart({
+      category: "painel",
+      role: "painel",
+      maxDiameter: 180,
+      painelDesenho: "padrao",
+      painelPadrao: "fibonacci",
+      painelForma: "hexagono",
+      painelEfeito: "vazado",
+      painelCols: 3,
+      painelRows: 2,
+    });
+    const plan = planWallGrid(900, 600, 250, panel);
+    expect(plan.cols).toBeGreaterThanOrEqual(4);
+    expect(plan.rows).toBeGreaterThanOrEqual(3);
+    expect(plan.tileW).toBeLessThanOrEqual(250);
+
+    const stats = evalWallPanelStats(panel);
+    expect(stats.shapeCount).toBeGreaterThan(10);
+    expect(stats.cutRatioPct).toBeGreaterThan(0);
+
+    const built = buildWallPanelGeometry(panel, { previewOnly: true });
+    expect(built.triangleCount).toBeGreaterThan(20);
+    built.geometry.dispose();
+  });
+
+  it("evaluates polygon, engrenagem, and gota cross-sections cleanly", () => {
+    for (const sectionType of ["polygon", "engrenagem", "gota"] as const) {
+      const radii = Array.from({ length: 16 }, (_, i) =>
+        evalSectionRadius((i / 16) * Math.PI * 2, sectionType, {
+          sides: 6,
+          amp: 0.25,
+        })
+      );
+      expect(radii.every((r) => Number.isFinite(r) && r > 0)).toBe(true);
+    }
   });
 });

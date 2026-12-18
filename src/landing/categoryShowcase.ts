@@ -65,6 +65,22 @@ const FAMILY_META: Record<PieceFamily, FamilyMeta> = {
     specs: "Diffuser Segment + Joint Ring + LED Rod",
     parts: ["Modular Segment", "Joint Ring", "LED Rod"],
   },
+  painel: {
+    indexLabel: "Family 07 / 08",
+    title: "Wall panel",
+    description:
+      "Acoustic and sculptural multi-tile architectural walls computed straight from your wall dimensions with hidden-tab or clip interlocks.",
+    specs: "Wall Tile + Clip · Fibonacci / Grid · Cut-through",
+    parts: ["Wall Tile", "Joint Clip"],
+  },
+  chao: {
+    indexLabel: "Family 08 / 08",
+    title: "Floor lamp",
+    description:
+      "Full-height modular floor luminaires pairing a sand-weighted pedestal, plug cap, stackable LED tubes, and tall sculpted shade.",
+    specs: "Weighted Base + Sand Plug + LED Tube + Shade",
+    parts: ["Weighted Base", "Sand Plug", "LED Tube", "Floor Shade"],
+  },
 };
 
 /**

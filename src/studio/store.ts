@@ -21,8 +21,9 @@ import {
 } from "../slicer/printers";
 import { getPrefs, updatePrefs } from "../storage/prefs";
 
-export type StudioView = "studio" | "library" | "notes" | "help";
-export type InspectorTab = "shape" | "relief" | "material" | "slicer";
+export type StudioView = "studio" | "library" | "notes" | "help" | "settings";
+export type WorkspaceMode = "studio" | "gcode" | "slicer";
+export type InspectorTab = "shape" | "relief" | "parts" | "material" | "slicer";
 export type ToolpathMode = "line" | "bead";
 export type ToolpathColorBy = "brand" | "speed" | "slowdown";
 
@@ -36,6 +37,8 @@ const VALID_FAMILIES: ReadonlySet<string> = new Set<PieceFamily>([
   "acessorio",
   "arandela",
   "modular",
+  "painel",
+  "chao",
 ]);
 
 const VALID_VIEWS: ReadonlySet<string> = new Set<StudioView>([
@@ -43,11 +46,13 @@ const VALID_VIEWS: ReadonlySet<string> = new Set<StudioView>([
   "library",
   "notes",
   "help",
+  "settings",
 ]);
 
 const VALID_TABS: ReadonlySet<string> = new Set<InspectorTab>([
   "shape",
   "relief",
+  "parts",
   "material",
   "slicer",
 ]);
@@ -328,6 +333,19 @@ export function getCompatibleAddRoles(family: PieceFamily): Array<{ role: PartRo
         { role: "hangingRing", label: "Hanging Ring" },
         { role: "endCap", label: "End Cap" },
       ];
+    case "painel":
+      return [
+        { role: "painel", label: "Wall Tile" },
+        { role: "clipe", label: "Joint Clip" },
+      ];
+    case "chao":
+      return [
+        { role: "cupula", label: "Floor Shade" },
+        { role: "base", label: "Weighted Base" },
+        { role: "tampa", label: "Sand Plug" },
+        { role: "tubo", label: "LED Tube" },
+        { role: "difusor", label: "Diffuser" },
+      ];
   }
 }
 
@@ -335,20 +353,32 @@ export function isSpiralAllowedForPart(part: PieceModel): {
   allowed: boolean;
   reason: string | null;
 } {
-  if (part.role === "canopy") {
-    return { allowed: false, reason: "Ceiling Rose requires Normal mode" };
+  if (part.role === "canopy" || part.role === "clipe" || part.role === "painel") {
+    return { allowed: false, reason: "Flat/panel geometry requires Normal mode" };
   }
   if (part.role === "tray" || part.role === "plate") {
     return { allowed: false, reason: "Wall mounting hardware requires Normal mode" };
   }
-  if (part.role === "juncao" || part.role === "bastao" || part.role === "hangingRing" || part.role === "endCap") {
-    return { allowed: false, reason: "Modular connectors require Normal mode" };
+  if (
+    part.role === "juncao" ||
+    part.role === "bastao" ||
+    part.role === "hangingRing" ||
+    part.role === "endCap" ||
+    part.role === "tampa" ||
+    part.role === "tubo"
+  ) {
+    return { allowed: false, reason: "Connector/hardware part requires Normal mode" };
   }
   if (part.category === "acessorio") {
     if (part.selfWatering) {
       return { allowed: false, reason: "Self-watering planter requires Normal mode" };
     }
-    if (part.accessoryMode === "plate" || part.accessoryMode === "cluster" || part.accessoryMode === "chapa") {
+    if (
+      part.accessoryMode === "plate" ||
+      part.accessoryMode === "cluster" ||
+      part.accessoryMode === "chapa" ||
+      part.accessoryMode === "portacopos"
+    ) {
       return { allowed: false, reason: `Accessory (${part.accessoryMode}) requires Normal mode` };
     }
     if (part.accCols > 1 || part.accRows > 1 || part.accNotch) {
@@ -518,6 +548,47 @@ export function buildAdditionalPart(
     });
   }
 
+  if (role === "clipe") {
+    return createDefaultPart({
+      id,
+      category: "painel",
+      role: "clipe",
+      presetId: "cilindro",
+      name: "Joint Clip",
+      height: 48,
+      maxDiameter: 18,
+      plateThick: 4,
+      socket: false,
+    });
+  }
+
+  if (role === "tampa") {
+    return createDefaultPart({
+      id,
+      category: "chao",
+      role: "tampa",
+      presetId: "cilindro",
+      name: "Sand Plug",
+      height: 18,
+      maxDiameter: 86,
+      socket: false,
+    });
+  }
+
+  if (role === "tubo") {
+    return createDefaultPart({
+      id,
+      category: "chao",
+      role: "tubo",
+      presetId: "cilindro",
+      name: "LED Tube",
+      height: 220,
+      maxDiameter: 26,
+      rodLengthMm: 220,
+      socket: false,
+    });
+  }
+
   const labelMap: Partial<Record<PartRole, string>> = {
     base: "Base",
     cupula: "Shade",
@@ -525,6 +596,7 @@ export function buildAdditionalPart(
     acessorio: "Accessory",
     arandela: "Sconce Shade",
     modulo: "Module",
+    painel: "Wall panel",
   };
   return createDefaultPart({
     id,
@@ -542,6 +614,7 @@ export interface StudioStore {
   readonly project: ProjectState;
   readonly dirty: boolean;
   readonly activeView: StudioView;
+  readonly workspaceMode: WorkspaceMode;
   readonly activeInspectorTab: InspectorTab;
   readonly slicingPreview: boolean;
   readonly lightOn: boolean;
@@ -603,11 +676,13 @@ export interface StudioStore {
   applyNotForMe(options?: { rng?: () => number }): void;
 
   setView(view: StudioView): void;
+  setWorkspaceMode(mode: WorkspaceMode): void;
   setInspectorTab(tab: InspectorTab): void;
   setViewportState(patch: Partial<ViewportUiState>): void;
   setLastSlice(slice: SliceResult | null): void;
   setTheme(theme: "dark" | "light"): void;
   setLangPref(lang: Lang): void;
+  setFollowTaste(enabled: boolean): void;
   reloadPrefs(): void;
 
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
@@ -620,6 +695,7 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
   let project = cloneProjectState(initialProject ?? createProjectForFamily("vaso", prefs));
   let dirty = false;
   let activeView: StudioView = "studio";
+  let workspaceMode: WorkspaceMode = "studio";
   let activeInspectorTab: InspectorTab = "shape";
   let lastSlice: SliceResult | null = null;
 
@@ -710,6 +786,9 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
     },
     get activeView() {
       return activeView;
+    },
+    get workspaceMode() {
+      return workspaceMode;
     },
     get activeInspectorTab() {
       return activeInspectorTab;
@@ -828,6 +907,7 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
     setFamily(family) {
       const current = getActivePart();
       if (current.category === family && !current.stlImport) return;
+      lastSlice = null;
       commitChange(
         (draft) => {
           const nextParts = createFamilyAssembly(family);
@@ -844,6 +924,7 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
     selectPart(partId) {
       if (project.activePartId === partId) return;
       if (!project.parts.some((p) => p.id === partId)) return;
+      lastSlice = null;
       project = { ...project, activePartId: partId };
       emit("selection", false, true);
     },
@@ -931,7 +1012,26 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
 
     applySurprise(options = {}) {
       const current = getActivePart();
-      const varied = generateSurpriseVariation(current, prefs.taste, {
+      const follow = prefs.followTaste !== false;
+      const effectiveTaste = follow
+        ? prefs.taste
+        : {
+            ...prefs.taste,
+            presets: Object.fromEntries(
+              Object.entries(prefs.taste.presets).filter(([, v]) => v < 0)
+            ),
+            reliefs: Object.fromEntries(
+              Object.entries(prefs.taste.reliefs).filter(([, v]) => v < 0)
+            ),
+            sections: Object.fromEntries(
+              Object.entries(prefs.taste.sections).filter(([, v]) => v < 0)
+            ),
+            nozzleEffects: Object.fromEntries(
+              Object.entries(prefs.taste.nozzleEffects).filter(([, v]) => v < 0)
+            ),
+            twistAffinity: Math.min(0, prefs.taste.twistAffinity),
+          };
+      const varied = generateSurpriseVariation(current, effectiveTaste, {
         lockFamily: options.lockFamily ?? true,
         rng: options.rng,
       });
@@ -960,9 +1060,40 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
       emit("view", false, false);
     },
 
+    setWorkspaceMode(mode) {
+      const prevMode = workspaceMode;
+      const prevSlicing = viewportState.slicingPreview;
+      workspaceMode = mode;
+      if (mode === "studio") {
+        viewportState = { ...viewportState, slicingPreview: false };
+        if (activeInspectorTab === "slicer") {
+          activeInspectorTab = "shape";
+        }
+        emit("viewport", false, false);
+        if (prevMode !== mode) emit("inspector", false, false);
+        return;
+      }
+      if (mode === "gcode") {
+        viewportState = { ...viewportState, slicingPreview: true };
+        emit("viewport", false, !prevSlicing);
+        if (prevMode !== mode) emit("inspector", false, false);
+        return;
+      }
+      // mode === "slicer"
+      viewportState = { ...viewportState, slicingPreview: true };
+      activeInspectorTab = "slicer";
+      emit("viewport", false, !prevSlicing);
+      emit("inspector", false, false);
+    },
+
     setInspectorTab(tab) {
-      if (activeInspectorTab === tab) return;
+      if (activeInspectorTab === tab && (tab !== "slicer" || workspaceMode === "slicer")) return;
       activeInspectorTab = tab;
+      if (tab === "slicer") {
+        workspaceMode = "slicer";
+      } else if (workspaceMode === "slicer") {
+        workspaceMode = "studio";
+      }
       emit("inspector", false, false);
     },
 
@@ -1006,6 +1137,11 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
     setLangPref(lang) {
       prefs = updatePrefs({ lang });
       setLang(lang);
+      emit("prefs", false, false);
+    },
+
+    setFollowTaste(enabled) {
+      prefs = updatePrefs({ followTaste: enabled });
       emit("prefs", false, false);
     },
 

@@ -194,7 +194,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     160,
     110,
-    ["vaso", "pendente", "acessorio", "arandela", "modular"],
+    ["vaso", "pendente", "acessorio", "arandela", "modular", "painel"],
     ["geometric", "clean", "cylinder"],
     { defaultSmoothing: 0 }
   ),
@@ -552,7 +552,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     175,
     165,
-    ["vaso", "pendente", "acessorio", "arandela", "modular"],
+    ["vaso", "pendente", "acessorio", "arandela", "modular", "painel"],
     ["architectural", "terraced", "stepped"],
     { defaultSmoothing: 0 }
   ),
@@ -666,7 +666,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     165,
     220,
-    ["pendente", "mesa"],
+    ["pendente", "mesa", "chao"],
     ["shade", "draped", "fabric"],
     { recommendedSection: "wave", recommendedSectionParams: { sides: 14, amp: 0.12 } }
   ),
@@ -681,7 +681,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     170,
     210,
-    ["pendente", "mesa"],
+    ["pendente", "mesa", "chao"],
     ["shade", "ribbon", "twisted"]
   ),
   p(
@@ -695,7 +695,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     175,
     205,
-    ["pendente", "mesa"],
+    ["pendente", "mesa", "chao"],
     ["shade", "helical", "dynamic"],
     { recommendedSection: "star", recommendedSectionParams: { sides: 10, amp: 0.15 } }
   ),
@@ -710,7 +710,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     165,
     215,
-    ["pendente", "mesa", "arandela"],
+    ["pendente", "mesa", "arandela", "chao"],
     ["shade", "fluted", "architectural"],
     { recommendedSection: "canelado", recommendedSectionParams: { sides: 24, amp: 0.08 } }
   ),
@@ -726,7 +726,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     155,
     230,
-    ["pendente", "mesa"],
+    ["pendente", "mesa", "chao"],
     ["shade", "pagoda", "eaves"]
   ),
   p(
@@ -741,7 +741,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     175,
     200,
-    ["pendente", "modular"],
+    ["pendente", "modular", "chao"],
     ["shade", "segmented", "bubble"]
   ),
   p(
@@ -758,7 +758,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     190,
     195,
-    ["pendente", "modular"],
+    ["pendente", "modular", "chao"],
     ["shade", "pill", "layered"]
   ),
   p(
@@ -773,7 +773,7 @@ const RAW_PRESETS: ProfilePreset[] = [
     ],
     185,
     200,
-    ["pendente", "mesa", "modular"],
+    ["pendente", "mesa", "modular", "chao"],
     ["shade", "totem", "modern"]
   ),
 
@@ -1251,6 +1251,8 @@ const FAMILY_ORDER: Record<PieceFamily, string[]> = {
   acessorio: [],
   arandela: [],
   modular: [],
+  painel: [],
+  chao: [],
 };
 
 for (const preset of RAW_PRESETS) {
@@ -1268,6 +1270,8 @@ const FAMILY_LABELS: Record<PieceFamily, string> = {
   acessorio: "Accessories",
   arandela: "Sconce",
   modular: "Modular",
+  painel: "Wall panel",
+  chao: "Floor lamp",
 };
 
 const FAMILY_DEFAULT_ROLE: Record<PieceFamily, PartRole> = {
@@ -1277,6 +1281,8 @@ const FAMILY_DEFAULT_ROLE: Record<PieceFamily, PartRole> = {
   acessorio: "acessorio",
   arandela: "arandela",
   modular: "modulo",
+  painel: "painel",
+  chao: "cupula",
 };
 
 export function getProfileLabel(id: string): string {
@@ -1336,8 +1342,10 @@ export function createDefaultPart(
       ? overrides.drawnPoly.map(([x, y]) => [x, y] as [number, number])
       : undefined,
     twist: overrides.twist ?? 0,
+    twistForma: overrides.twistForma ?? "linear",
     taper: overrides.taper ?? 0,
     tiltWall: overrides.tiltWall ?? 0,
+    boreFlare: overrides.boreFlare ?? 0,
     cage: overrides.cage
       ? {
           ...overrides.cage,
@@ -1383,10 +1391,16 @@ export function createDefaultPart(
 
     socket:
       overrides.socket ??
-      (category === "pendente" || category === "arandela" || category === "mesa"),
+      (category === "pendente" || category === "arandela" || category === "mesa" || category === "chao"),
+    socketKind:
+      overrides.socketKind ??
+      (category === "chao" ? "LED" : category === "pendente" || category === "arandela" || category === "mesa" ? "E27" : "none"),
     socketDia: overrides.socketDia ?? 42,
     socketWhere:
       overrides.socketWhere ?? (category === "pendente" ? "top" : "bottom"),
+    ledD: overrides.ledD ?? 26,
+    cableType: overrides.cableType ?? "textil",
+    cableTrim: overrides.cableTrim ?? true,
     baseHole: overrides.baseHole ?? 0,
     topHole: overrides.topHole ?? 0,
     fit: {
@@ -1398,7 +1412,16 @@ export function createDefaultPart(
       bayonetClear: overrides.fit?.bayonetClear ?? 0.3,
       bayonetWeb: overrides.fit?.bayonetWeb ?? "anel",
       bayonetTop: overrides.fit?.bayonetTop ?? false,
+      bayonetAuto: overrides.fit?.bayonetAuto ?? true,
+      lockClearance: overrides.fit?.lockClearance ?? 0,
+      threadPitch: overrides.fit?.threadPitch ?? 5,
+      ombroAng: overrides.fit?.ombroAng ?? 45,
+      saia: overrides.fit?.saia ?? false,
     },
+    poteFolga: overrides.poteFolga ?? 2.0,
+    difusorTam: overrides.difusorTam ?? "auto",
+    difusorForma: overrides.difusorForma ?? "acompanha",
+    marcaContours: overrides.marcaContours,
 
     accessoryMode: overrides.accessoryMode ?? "single",
     accShape: overrides.accShape ?? "circle",
@@ -1443,10 +1466,27 @@ export function createDefaultPart(
 
     modularGrooveMm: overrides.modularGrooveMm ?? 10,
     modularLedChannelMm: overrides.modularLedChannelMm ?? 8,
+    chao: overrides.chao ?? category === "chao",
+    rodLengthMm: overrides.rodLengthMm ?? 220,
+
+    painelDesenho: overrides.painelDesenho ?? "padrao",
+    painelPadrao: overrides.painelPadrao ?? "fibonacci",
+    painelForma: overrides.painelForma ?? "circulo",
+    painelEfeito: overrides.painelEfeito ?? "relevo",
+    painelCols: overrides.painelCols ?? 3,
+    painelRows: overrides.painelRows ?? 3,
+    painelQuantidade: overrides.painelQuantidade ?? 0.35,
+    painelAltura: overrides.painelAltura ?? 14,
+    painelSemente: overrides.painelSemente ?? 7,
+    painelJuncao: overrides.painelJuncao ?? "aba",
+    painelFixa: overrides.painelFixa ?? "fita",
+    painelImagem: overrides.painelImagem ?? "parede",
+    painelCel: overrides.painelCel ? [...overrides.painelCel] : undefined,
 
     material: overrides.material ?? "PLA",
     finish: overrides.finish ?? "fosco",
     color: overrides.color ?? "#e6e1d6",
+    sceneLight: overrides.sceneLight ?? "estudio",
 
     stlImport: overrides.stlImport
       ? {

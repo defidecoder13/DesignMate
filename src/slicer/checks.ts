@@ -399,3 +399,106 @@ export function summarizePrintChecks(items: PrintCheckItem[]): {
         : "Ready to print";
   return { fails, warns, label };
 }
+
+export type SlicerVerdictStatus = "ready" | "experimental" | "caution" | "blocked";
+
+export interface SlicerVerdict {
+  status: SlicerVerdictStatus;
+  label: string;
+  reasons: Array<{ level: SlicerVerdictStatus; text: string }>;
+  top: { level: SlicerVerdictStatus; text: string } | null;
+}
+
+const VERDICT_RANK: Record<SlicerVerdictStatus, number> = {
+  ready: 0,
+  experimental: 1,
+  caution: 2,
+  blocked: 3,
+};
+
+/**
+ * Evaluate the live Slicer verdict banner (`Ready` / `Experimental` / `Caution` / `Blocked`).
+ */
+export function evaluateSlicerVerdict(input: PrintCheckInput): SlicerVerdict {
+  const items = runPrintChecks(input);
+  const reasons: Array<{ level: SlicerVerdictStatus; text: string }> = [];
+  let status: SlicerVerdictStatus = "ready";
+
+  const push = (lvl: SlicerVerdictStatus, text: string) => {
+    reasons.push({ level: lvl, text });
+    if (VERDICT_RANK[lvl] > VERDICT_RANK[status]) {
+      status = lvl;
+    }
+  };
+
+  for (const item of items) {
+    if (item.level === "fail") {
+      push("blocked", `${item.title} — ${item.detail}`);
+    } else if (item.level === "warn") {
+      push("caution", `${item.title} — ${item.detail}`);
+    }
+  }
+
+  if (input.config.vaseMode === "spiral" && input.part.npTex && input.part.npTex !== "none") {
+    const dipRatio = (input.part.npZ ?? 0) / Math.max(0.08, input.config.layerH || 0.28);
+    if (dipRatio > 2.2) {
+      push(
+        "caution",
+        `Z amplitude (${mm(input.part.npZ, 2)} mm) dips ${mm(dipRatio, 1)} layers below bead — watch clearance.`
+      );
+    }
+  }
+
+  if (input.slice?.fallbackReason) {
+    push("experimental", input.slice.fallbackReason);
+  }
+
+  const labelMap: Record<SlicerVerdictStatus, string> = {
+    ready: "Ready",
+    experimental: "Experimental",
+    caution: "Caution",
+    blocked: "Blocked",
+  };
+
+  return {
+    status,
+    label: labelMap[status],
+    reasons,
+    top: reasons.find((r) => VERDICT_RANK[r.level] === VERDICT_RANK[status]) ?? null,
+  };
+}
+
+/**
+ * Compute recommended Slicer settings tailored to the part's dimensions, nozzle, and filament.
+ */
+export function suggestIdealSlicerSettings(
+  part: PieceModel,
+  config: SlicerConfig,
+  _printer: PrinterProfile,
+  filament: FilamentProfile
+): { patch: Partial<SlicerConfig>; reason: string } {
+  const nozzle = clamp(Number.isFinite(config.nozzleMm) ? config.nozzleMm : 0.4, 0.2, 3.0);
+  const largePiece = (part.maxDiameter || 100) > 130 || (part.height || 100) > 170;
+  const openBase = Boolean(part.bottomOpen && !part.chao);
+
+  const isTranslucent = filament.material === "Translucent" || part.finish === "translucido";
+  const layerH = isTranslucent
+    ? Number(clamp(nozzle * 0.65, 0.16, 0.55).toFixed(2))
+    : Number(clamp(nozzle * 0.55, 0.14, 0.45).toFixed(2));
+  const wallWidthMm = Number(clamp(nozzle * (isTranslucent ? 1.45 : 1.15), 0.35, 2.5).toFixed(2));
+
+  const patch: Partial<SlicerConfig> = {
+    layerH,
+    wallWidthMm,
+    printSpeedMmS: isTranslucent ? 42 : filament.material === "PLA" ? 90 : 70,
+    fanPercent: isTranslucent ? (largePiece ? 10 : 18) : filament.material === "PLA" ? 100 : 40,
+    brimWidthMm: openBase ? 10 : 0,
+    skirtEnabled: !openBase,
+    overhangSlowdown: true,
+    recipeId: "recommended",
+  };
+
+  const tag = isTranslucent ? "Translucent glass-like finish" : `${filament.material} fast quality`;
+  const reason = `${tag} · ${largePiece ? "large" : "standard"} piece${openBase ? " · open bottom → 10 mm brim" : ""}`;
+  return { patch, reason };
+}

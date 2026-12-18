@@ -1283,6 +1283,48 @@ function evalPlateRelief(
       const wu = Math.cos(u * freq * 0.14);
       return smoothstep(-0.2, 0.35, wx * 0.6 + wu * 0.4);
     }
+    case "waffle": {
+      const cell = Math.max(8, 120 / density);
+      const gx = Math.abs(Math.sin((Math.PI * x) / cell));
+      const gu = Math.abs(Math.sin((Math.PI * u) / cell));
+      return smoothstep(0.35, 0.75, Math.max(gx, gu));
+    }
+    case "pedras": {
+      const cell = Math.max(8, 110 / density);
+      const cx = Math.round(x / cell) * cell;
+      const cu = Math.round(u / cell) * cell;
+      const d = Math.hypot(x - cx, u - cu) / (cell * 0.46);
+      return d < 1 ? Math.sqrt(1 - d * d) : 0;
+    }
+    case "labirinto": {
+      const freq = density * 0.38;
+      const v = Math.abs(Math.sin(x * freq * 0.22) + Math.cos(u * freq * 0.22));
+      return smoothstep(0.35, 0.85, v * 0.5);
+    }
+    case "orbitas": {
+      const ring = 0.5 + 0.5 * Math.cos(TWO_PI * density * 0.7 * rNorm + Math.sin(theta * 2));
+      return smoothstep(0.3, 0.7, ring);
+    }
+    case "ripas": {
+      const pitch = Math.max(6, 110 / density);
+      return smoothstep(0.3, 0.7, 0.5 + 0.5 * Math.cos((TWO_PI * x) / pitch));
+    }
+    case "cubos": {
+      const scale = density * 0.22;
+      const a = Math.sin(x * scale * 0.22 + u * scale * 0.12);
+      const b = Math.sin(-x * scale * 0.22 + u * scale * 0.12);
+      return smoothstep(0.1, 0.6, 0.5 + 0.25 * (a + b));
+    }
+    case "trama": {
+      const pitch = Math.max(6, 110 / density);
+      const wx = 0.5 + 0.5 * Math.sin((TWO_PI * x) / pitch);
+      const wu = 0.5 + 0.5 * Math.sin((TWO_PI * u) / pitch + Math.PI * 0.5);
+      return smoothstep(0.35, 0.75, Math.max(wx * 0.85, wu * 0.85));
+    }
+    case "diagonais": {
+      const pitch = Math.max(6, 110 / density);
+      return smoothstep(0.3, 0.7, 0.5 + 0.5 * Math.cos((TWO_PI * (x + u) * 0.707) / pitch));
+    }
     case "drawn": {
       const islands = part.plateDrawnIslands;
       if (islands && islands.length > 0) {
@@ -1846,6 +1888,16 @@ export function buildAccessoryGeometry(part: PieceModel): BuiltGeometry {
       return buildClusterAccessory(part);
     case "chapa":
       return buildChapaAccessory(part);
+    case "portacopos":
+      return buildSingleAccessory({
+        ...part,
+        accShape: "circle",
+        accNotch: true,
+        accFront: 0.75,
+        accCols: 1,
+        accRows: 1,
+        height: Math.max(36, (part.coasterCount ?? 4) * 6 + 18),
+      });
     case "single":
     default:
       return buildSingleAccessory(part);

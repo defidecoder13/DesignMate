@@ -16,8 +16,27 @@
         <aside class="dm-studio-rail" data-studio-rail></aside>
 
         <main class="dm-studio-center">
+          <div class="dm-mode-bar" data-workspace-mode role="tablist" aria-label="Workspace mode">
+            <button type="button" class="dm-mode-btn is-active" data-mode-btn="studio" role="tab" aria-selected="true">Studio</button>
+            <button type="button" class="dm-mode-btn" data-mode-btn="gcode" role="tab" aria-selected="false">G-code</button>
+            <button type="button" class="dm-mode-btn" data-mode-btn="slicer" role="tab" aria-selected="false">Slicer</button>
+          </div>
+
           <section id="view-studio" class="dm-view-panel dm-studio-stage" data-view-panel="studio">
             <div class="dm-viewport-host" data-studio-viewport></div>
+
+            <aside class="dm-stage-catbar" data-stage-catbar aria-label="Piece families"></aside>
+
+            <button
+              type="button"
+              class="dm-tool-btn dm-sim-play-btn"
+              data-sim-play
+              aria-pressed="false"
+              title="Simulate the print — the nozzle traces the path"
+              hidden
+            >▷ Simulate</button>
+
+            <div class="dm-stage-metrics" data-stage-metrics></div>
 
             <div class="dm-viewport-fallback" data-studio-fallback hidden>
               <svg viewBox="0 0 220 240" width="220" height="240" aria-label="Piece silhouette fallback"></svg>
@@ -36,6 +55,7 @@
             <div class="dm-cut-popover" data-cut-popover hidden>
               <div class="dm-cut-head">
                 <strong>Cross-Section Cut</strong>
+                <button type="button" class="dm-chip-btn" data-cut-axis title="Rotate cutting plane">cut ↻Z</button>
                 <label class="dm-inline-check">
                   <input type="checkbox" data-cut-enabled />
                   <span>Enable</span>
@@ -109,6 +129,13 @@
             <div class="dm-subview-placeholder">
               <h2>Help &amp; Shortcuts</h2>
               <p>Press F to fit view, S for slicing preview, L for internal light, Ctrl/Cmd+Z to undo.</p>
+            </div>
+          </section>
+
+          <section id="view-settings" class="dm-view-panel dm-subview" data-view-panel="settings" hidden>
+            <div class="dm-subview-placeholder">
+              <h2>Settings</h2>
+              <p>Theme, language, calibration, and Surprise me intelligence appear here.</p>
             </div>
           </section>
         </main>

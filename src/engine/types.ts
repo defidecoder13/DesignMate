@@ -6,7 +6,9 @@ export type PieceFamily =
   | "mesa"
   | "acessorio"
   | "arandela"
-  | "modular";
+  | "modular"
+  | "painel"
+  | "chao";
 
 export type PartRole =
   | "vaso"
@@ -23,15 +25,22 @@ export type PartRole =
   | "hangingRing"
   | "endCap"
   | "acessorio"
+  | "painel"
+  | "clipe"
+  | "tampa"
+  | "tubo"
   | "imported";
 
 export type SectionType =
   | "circle"
+  | "polygon"
   | "superellipse"
   | "wave"
   | "star"
   | "canelado"
   | "super"
+  | "engrenagem"
+  | "gota"
   | "drawn";
 
 export interface SectionParams {
@@ -57,7 +66,21 @@ export type ReliefType =
   | "grid"
   | "fins"
   | "bark"
-  | "voronoi";
+  | "voronoi"
+  | "grooves"
+  | "rings"
+  | "bubbles"
+  | "gyroid"
+  | "pyramid"
+  | "lattice"
+  | "sunflower"
+  | "pineapple"
+  | "origami"
+  | "crumpled"
+  | "chiseled"
+  | "cubes"
+  | "sand"
+  | "openwork";
 
 export type FluteDirection =
   | "vertical"
@@ -72,7 +95,35 @@ export type NozzleEffectType =
   | "tricot"
   | "cordao"
   | "grao"
-  | "furo";
+  | "furo"
+  | "tecido"
+  | "espinhos"
+  | "torcido"
+  | "facetado"
+  | "mesh"
+  | "coil"
+  | "columns"
+  | "pontos"
+  | "distorcao"
+  | "swell";
+
+export type TwistShape = "linear" | "s" | "onda";
+export type SceneLightPreset = "estudio" | "quente" | "dramatica" | "difusa";
+
+export type PainelDesenho = "padrao" | "textura";
+export type PainelPadrao = "grade" | "espiral" | "fibonacci" | "dispersao";
+export type PainelForma =
+  | "circulo"
+  | "hexagono"
+  | "traco"
+  | "quadrado"
+  | "triangulo"
+  | "losango"
+  | "estrela"
+  | "gota";
+export type PainelEfeito = "relevo" | "vazado";
+export type PainelJuncao = "aba" | "clipe";
+export type PainelFixa = "fita" | "parafuso" | "ima";
 
 export type MaterialType =
   | "PLA"
@@ -88,7 +139,7 @@ export type MaterialFinish =
   | "translucido"
   | "metalico";
 
-export type AccessoryMode = "single" | "plate" | "cluster" | "chapa";
+export type AccessoryMode = "single" | "plate" | "cluster" | "chapa" | "portacopos";
 
 export interface ProfilePoint {
   t: number;
@@ -133,12 +184,26 @@ export interface HeightmapData {
 export interface FitJoinConfig {
   to: string | null;
   role: "male" | "female" | "none";
-  joinType: "bayonet" | "thread";
+  joinType: "bayonet" | "thread" | "colar" | "press";
   bayonetDia: number;
   bayonetPins: number;
   bayonetClear: number;
-  bayonetWeb: "disco" | "anel" | "hastes";
+  bayonetWeb:
+    | "disco"
+    | "anel"
+    | "hastes"
+    | "escotilha"
+    | "espiral"
+    | "petalas"
+    | "garfo"
+    | "trevo"
+    | "nenhuma";
   bayonetTop?: boolean;
+  bayonetAuto?: boolean;
+  lockClearance?: number;
+  threadPitch?: number;
+  ombroAng?: number;
+  saia?: boolean;
 }
 
 export interface StlImportData {
@@ -178,8 +243,10 @@ export interface PieceModel {
   sectionParams: SectionParams;
   drawnPoly?: [number, number][];
   twist: number;
+  twistForma?: TwistShape;
   taper: number;
   tiltWall: number;
+  boreFlare?: number;
   cage?: CageDeformation;
 
   // Surface Reliefs, Fillets & Heightmap
@@ -201,8 +268,12 @@ export interface PieceModel {
   heightScale: number;
   texTile: number;
   texTileV: number;
-  feet: "none" | "three" | "four" | "ring";
+  feet: "none" | "three" | "four" | "ring" | "palito" | "cone" | "arco";
   feetHeight: number;
+  feetCount?: number;
+  feetSpread?: number;
+  legThick?: number;
+  legShape?: "redondo" | "quadrado" | "triangular";
 
   // Nozzle-Path Effects
   npTex: NozzleEffectType;
@@ -214,14 +285,33 @@ export interface PieceModel {
   npShape: number;
   npFlowMod: number;
   npFlowSolda: number;
+  npDistorcao?: number;
+  npDrift?: number;
+  npTilt?: number;
+  laceSpeed?: number;
+  laceCrest?: number;
+  laceShift?: number;
+  laceOverhang?: number;
+  laceFootShift?: number;
+  laceAdapt?: number;
+  laceCorner?: number;
+  laceFade?: boolean;
 
   // Hardware & Mating
   socket: boolean;
+  socketKind?: "E27" | "KIT001" | "LED" | "none" | "E14";
   socketDia: number;
   socketWhere: "top" | "bottom";
+  ledD?: number;
+  cableType?: "textil" | "kit" | "pp";
+  cableTrim?: boolean;
   baseHole: number;
   topHole: number;
   fit: FitJoinConfig;
+  poteFolga?: number;
+  difusorTam?: "auto" | "manual";
+  difusorForma?: "acompanha" | "cilindro" | "cone" | "bulbo" | "livre";
+  marcaContours?: [number, number][][];
 
   // Accessories
   accessoryMode: AccessoryMode;
@@ -233,12 +323,27 @@ export interface PieceModel {
   accBottom: "flat" | "rounded";
   accFront: number;
   accNotch: boolean;
-  platePattern: "rings" | "fan" | "wavy" | "drawn";
+  platePattern:
+    | "rings"
+    | "fan"
+    | "wavy"
+    | "waffle"
+    | "pedras"
+    | "labirinto"
+    | "orbitas"
+    | "ripas"
+    | "cubos"
+    | "trama"
+    | "diagonais"
+    | "drawn";
   plateDensity: number;
   plateDepth: number;
   plateVazado: boolean;
+  plateRim?: boolean;
   platePauseZ?: number;
   plateDrawnIslands?: [number, number][][];
+  coasterCount?: number;
+  coasterHolder?: "aberto" | "pino" | "pote";
   clusterCups: number;
   clusterArrange: "row" | "arc";
   clusterCupShape: "circle" | "superellipse";
@@ -256,20 +361,38 @@ export interface PieceModel {
 
   // Sconce
   sconceStyle: "open" | "closed";
-  sconceForm: "concha" | "bowl" | "caixa" | "cubo" | "cilindro";
+  sconceForm: "concha" | "bowl" | "caixa" | "cubo" | "cilindro" | "meiacana" | "conica";
   sconceBulbDir: "upright" | "front";
   plateThick: number;
   plateHole: number;
-  anelD: 46 | 57 | 60;
+  anelD: 35 | 43 | 46 | 57 | 60;
 
-  // Modular
+  // Modular & Floor Lamp
   modularGrooveMm: number;
   modularLedChannelMm: number;
+  chao?: boolean;
+  rodLengthMm?: number;
+
+  // Wall Panel
+  painelDesenho?: PainelDesenho;
+  painelPadrao?: PainelPadrao;
+  painelForma?: PainelForma;
+  painelEfeito?: PainelEfeito;
+  painelCols?: number;
+  painelRows?: number;
+  painelQuantidade?: number;
+  painelAltura?: number;
+  painelSemente?: number;
+  painelJuncao?: PainelJuncao;
+  painelFixa?: PainelFixa;
+  painelImagem?: "placa" | "parede";
+  painelCel?: [number, number];
 
   // Material & Appearance
   material: MaterialType;
   finish: MaterialFinish;
   color: string;
+  sceneLight?: SceneLightPreset;
 
   // Optional imported STL payload
   stlImport?: StlImportData;
@@ -310,6 +433,11 @@ export interface SlicerConfig {
   relativeE: boolean;
   pauseAtZ?: number | null;
   fitClearanceMm: number;
+  brimWidthMm?: number;
+  skirtEnabled?: boolean;
+  customStartGcode?: string;
+  customEndGcode?: string;
+  recipeId?: string;
 }
 
 export interface PrinterProfile {
@@ -397,6 +525,7 @@ export interface UserPrefs {
   theme: "dark" | "light";
   lang: "en" | "pt";
   fitClearanceMm: number;
+  followTaste?: boolean;
   taste: TasteProfile;
   customPrinters: PrinterProfile[];
   customFilaments: FilamentProfile[];

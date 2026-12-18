@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { SceneLightPreset } from "../engine/types";
 
 export interface ViewportOptions {
   dark?: boolean;
@@ -21,6 +22,7 @@ export interface ViewportController {
   setAutoRotate(enabled: boolean): void;
   setTheme(dark: boolean): void;
   setGrid(visible: boolean): void;
+  setSceneLight(preset: SceneLightPreset): void;
   capturePngDataUrl(scale?: number): string;
   renderOnce(): void;
   resize(): void;
@@ -428,6 +430,54 @@ export function createViewport(
     }
   };
 
+  let currentSceneLight: SceneLightPreset = "estudio";
+
+  const applySceneLight = (preset: SceneLightPreset) => {
+    currentSceneLight = preset;
+    if (preset === "quente") {
+      hemiLight.intensity = isDark ? 0.14 : 0.42;
+      keyLight.color.setHex(0xffd2a1);
+      keyLight.intensity = isDark ? 1.85 : 1.55;
+      keyLight.position.set(-140, 200, 150);
+      fillLight.color.setHex(0xffb88c);
+      fillLight.intensity = isDark ? 0.14 : 0.28;
+      rimLight.color.setHex(0xffdfba);
+      rimLight.intensity = isDark ? 0.35 : 0.18;
+    } else if (preset === "dramatica") {
+      hemiLight.intensity = isDark ? 0.03 : 0.14;
+      keyLight.color.setHex(0xffffff);
+      keyLight.intensity = isDark ? 2.1 : 1.85;
+      keyLight.position.set(-175, 195, 105);
+      fillLight.color.setHex(0x9da8ff);
+      fillLight.intensity = 0.04;
+      rimLight.color.setHex(0x8c82ff);
+      rimLight.intensity = isDark ? 0.65 : 0.38;
+    } else if (preset === "difusa") {
+      hemiLight.intensity = isDark ? 0.38 : 0.68;
+      keyLight.color.setHex(0xf6f7fb);
+      keyLight.intensity = isDark ? 1.05 : 0.92;
+      keyLight.position.set(-80, 230, 175);
+      fillLight.color.setHex(0xe5e9ff);
+      fillLight.intensity = isDark ? 0.42 : 0.48;
+      rimLight.color.setHex(0xd6d9f0);
+      rimLight.intensity = isDark ? 0.28 : 0.22;
+    } else {
+      hemiLight.intensity = isDark ? 0.06 : 0.34;
+      keyLight.color.setHex(0xfff6ec);
+      keyLight.intensity = isDark ? 1.6 : 1.35;
+      keyLight.position.set(-130, 210, 165);
+      fillLight.color.setHex(0xbfc8ff);
+      fillLight.intensity = isDark ? 0 : 0.16;
+      rimLight.color.setHex(0x9a90ff);
+      rimLight.intensity = isDark ? 0.3 : 0.12;
+    }
+    renderOnce();
+  };
+
+  const setSceneLight = (preset: SceneLightPreset) => {
+    applySceneLight(preset);
+  };
+
   const setTheme = (dark: boolean) => {
     isDark = dark;
     const bgHex = dark ? DARK_BG : LIGHT_BG;
@@ -448,10 +498,7 @@ export function createViewport(
     }
     shadowMat.opacity = dark ? 0.24 : 0.1;
     hemiLight.groundColor.setHex(dark ? 0x161824 : 0xdbe0ec);
-    hemiLight.intensity = dark ? 0.06 : 0.34;
-    keyLight.intensity = dark ? 1.6 : 1.35;
-    fillLight.intensity = dark ? 0 : 0.16;
-    rimLight.intensity = dark ? 0.3 : 0.12;
+    applySceneLight(currentSceneLight);
 
     const newContactTex = webglAvailable ? buildContactShadowTexture(dark) : null;
     if (newContactTex) {
@@ -589,6 +636,7 @@ export function createViewport(
     setAutoRotate,
     setTheme,
     setGrid,
+    setSceneLight,
     capturePngDataUrl,
     renderOnce,
     resize,

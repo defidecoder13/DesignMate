@@ -717,8 +717,27 @@ describe("DesignMate Studio Views & Modals (Task 12)", () => {
     app.getSlot("modal")?.querySelector<HTMLButtonElement>("[data-modal-close]")?.click();
     expect(app.getSlot("modal")?.innerHTML.trim()).toBe("");
 
-    // Open Presets modal from Slicer inspector tab
+    // Switch to Settings view and toggle followTaste + open printers
+    root.querySelector<HTMLButtonElement>('[data-nav-view="settings"]')!.click();
+    const followChk = app.getSlot("settings")?.querySelector<HTMLInputElement>("[data-follow-taste]");
+    expect(followChk).not.toBeNull();
+    if (followChk) {
+      followChk.checked = false;
+      followChk.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(app.store.prefs.followTaste).toBe(false);
+    }
+
+    // Switch WorkspaceMode to G-code & back to Studio
     root.querySelector<HTMLButtonElement>('[data-nav-view="studio"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-mode-btn="gcode"]')!.click();
+    expect(app.store.workspaceMode).toBe("gcode");
+    expect(app.store.slicingPreview).toBe(true);
+    expect(root.querySelectorAll("[data-np-chip]").length).toBe(16);
+    root.querySelector<HTMLButtonElement>('[data-mode-btn="studio"]')!.click();
+    expect(app.store.workspaceMode).toBe("studio");
+    expect(app.store.slicingPreview).toBe(false);
+
+    // Open Presets modal from Slicer inspector tab
     root.querySelector<HTMLButtonElement>('[data-inspector-tab="slicer"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-action="open-presets"]')!.click();
     expect(app.getSlot("modal")?.querySelector("[data-preset-clearance]")).not.toBeNull();

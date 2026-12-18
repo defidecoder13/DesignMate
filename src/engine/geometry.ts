@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildWallClipGeometry, buildWallPanelGeometry } from "./painel";
 import { applyCageDeform, evalSectionRadius, sampleProfile } from "./profiles";
 import type {
   BuiltGeometry,
@@ -258,6 +259,107 @@ function evalPrintTexNormalized(
     case "voronoi": {
       const sample = evalVoronoiField(theta, t, voronoiNu, voronoiNv, part.fluteDir);
       // Raised strut ridge around Voronoi boundaries, recessed interior
+      raw = (1 - sample.cellInterior) * 2 - 1;
+      break;
+    }
+
+    case "grooves": {
+      const v = Math.abs(Math.sin(phase * 0.5));
+      raw = 1 - Math.pow(v, 0.35) * 2;
+      break;
+    }
+
+    case "rings":
+      raw = Math.sin(clamp(Math.round(count * 0.45), 2, 60) * TWO_PI * t);
+      break;
+
+    case "bubbles": {
+      const vF = Math.max(2, Math.round(count * 0.5 * (part.height / Math.max(20, part.maxDiameter))));
+      const uW = Math.sin(phase);
+      const vW = Math.sin(vF * TWO_PI * t + Math.PI * 0.5 * (Math.floor(phase / Math.PI) % 2));
+      raw = Math.max(-0.4, uW * vW) * 1.4 - 0.3;
+      break;
+    }
+
+    case "gyroid": {
+      const vF = Math.max(2, Math.round(count * 0.55));
+      const x = phase;
+      const y = vF * TWO_PI * t;
+      const z = theta * count * 0.5;
+      raw = clamp((Math.sin(x) * Math.cos(y) + Math.sin(y) * Math.cos(z) + Math.sin(z) * Math.cos(x)) / 1.5, -1, 1);
+      break;
+    }
+
+    case "pyramid": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const uTri = 1 - 2 * Math.abs((((phase / TWO_PI) % 1) + 1) % 1 - 0.5);
+      const vTri = 1 - 2 * Math.abs((((vF * t) % 1) + 1) % 1 - 0.5);
+      raw = Math.min(uTri, vTri) * 2 - 1;
+      break;
+    }
+
+    case "lattice": {
+      const vF = Math.max(2, Math.round(count * 0.55));
+      const d1 = Math.abs(Math.sin((phase + vF * TWO_PI * t) * 0.5));
+      const d2 = Math.abs(Math.sin((phase - vF * TWO_PI * t) * 0.5));
+      raw = (1 - Math.min(d1, d2) * 1.8) * 1.1;
+      raw = clamp(raw, -1, 1);
+      break;
+    }
+
+    case "sunflower": {
+      const golden = count * theta + Math.floor(t * count) * 2.39996323;
+      raw = Math.cos(golden) * (0.65 + 0.35 * Math.sin(t * Math.PI));
+      break;
+    }
+
+    case "pineapple": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const cell = Math.cos(phase) * Math.cos(vF * TWO_PI * t) + 0.45 * Math.sin(phase * 0.5 + vF * Math.PI * t);
+      raw = clamp(cell, -1, 1);
+      break;
+    }
+
+    case "origami": {
+      const vF = Math.max(2, Math.round(count * 0.45));
+      const rowShift = (Math.floor(vF * t) % 2) * Math.PI;
+      const triU = 1 - 2 * Math.abs(((((phase + rowShift) / TWO_PI) % 1) + 1) % 1 - 0.5);
+      const triV = 1 - 2 * Math.abs((((vF * t) % 1) + 1) % 1 - 0.5);
+      raw = (triU * 0.7 + triV * 0.3) * 2 - 1;
+      break;
+    }
+
+    case "crumpled": {
+      const a = Math.sin(phase * 1.3 + t * 19);
+      const b = Math.cos(phase * 0.7 - t * 23 + Math.sin(theta * 5));
+      raw = clamp(Math.sign(a + b) * Math.pow(Math.abs(a * 0.6 + b * 0.4), 0.55), -1, 1);
+      break;
+    }
+
+    case "chiseled": {
+      const facet = Math.floor((phase / TWO_PI) * 2) % 2;
+      const slope = ((((phase / TWO_PI) % 1) + 1) % 1) * 2 - 1;
+      raw = (facet ? slope : -slope) * (0.7 + 0.3 * Math.cos(t * Math.PI * count));
+      break;
+    }
+
+    case "cubes": {
+      const vF = Math.max(2, Math.round(count * 0.5));
+      const qU = Math.round((phase / Math.PI) * 2) * 0.5;
+      const qV = Math.round(vF * t * 2) * 0.5;
+      raw = Math.sin(qU * Math.PI + qV * Math.PI);
+      break;
+    }
+
+    case "sand": {
+      const cu = Math.floor((phase / TWO_PI) * 8);
+      const cv = Math.floor(t * count * 3);
+      raw = (hash2(cu, cv) - 0.5) * 1.6;
+      break;
+    }
+
+    case "openwork": {
+      const sample = evalVoronoiField(theta, t, voronoiNu, voronoiNv, part.fluteDir);
       raw = (1 - sample.cellInterior) * 2 - 1;
       break;
     }
@@ -879,6 +981,12 @@ export function buildPieceGeometry(
   if (part.stlImport) {
     return buildFromStlImport(part, detailDeviationMm);
   }
+  if (part.role === "clipe") {
+    return buildWallClipGeometry(part);
+  }
+  if (part.role === "painel" || part.category === "painel") {
+    return buildWallPanelGeometry(part, { previewOnly });
+  }
 
   const warnings: string[] = [];
   const height = clamp(Number.isFinite(part.height) ? part.height : 160, 5, 1000);
@@ -936,7 +1044,7 @@ export function buildPieceGeometry(
     0.88
   );
   const perforatingVoronoi =
-    part.printTex === "voronoi" &&
+    (part.printTex === "voronoi" || part.printTex === "openwork") &&
     !part.dentroLiso &&
     !part.selfWatering &&
     part.texThreshold > 0.05;
@@ -1147,7 +1255,14 @@ export function buildPieceGeometry(
   for (let i = 0; i < totalRings; i++) {
     const t = tList[i];
     const yBase = t * height;
-    const twistRad = twistRadTotal * t;
+    const twistMode = part.twistForma ?? "linear";
+    const twistFactor =
+      twistMode === "s"
+        ? 3 * t * t - 2 * t * t * t
+        : twistMode === "onda"
+          ? 0.5 - 0.5 * Math.cos(t * TWO_PI)
+          : t;
+    const twistRad = twistRadTotal * twistFactor;
     const taperScale = Math.max(0.15, 1 + taper * (t - 0.5));
     const draftOffset = draftSlope * (yBase - height * 0.5);
     const env = evalTextureEnvelope(
@@ -1218,11 +1333,13 @@ export function buildPieceGeometry(
 
       let yOuter = yBase;
       if (hasFeet && i === 0) {
-        if (part.feet === "three") {
-          const pad = smoothstep(0.15, 0.45, Math.cos(3 * theta));
+        if (part.feet === "three" || part.feet === "palito") {
+          const legN = part.feetCount && part.feetCount >= 3 ? Math.round(part.feetCount) : 3;
+          const pad = smoothstep(0.15, 0.45, Math.cos(legN * theta));
           yOuter = (1 - pad) * feetH;
-        } else if (part.feet === "four") {
-          const pad = smoothstep(0.15, 0.45, Math.cos(4 * theta));
+        } else if (part.feet === "four" || part.feet === "cone" || part.feet === "arco") {
+          const legN = part.feetCount && part.feetCount >= 3 ? Math.round(part.feetCount) : 4;
+          const pad = smoothstep(0.15, 0.45, Math.cos(legN * theta));
           yOuter = (1 - pad) * feetH;
         } else {
           // "ring" foot: outer perimeter stays on y = 0; underside recesses inside 0.72 * r_out
