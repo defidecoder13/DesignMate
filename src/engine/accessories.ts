@@ -84,6 +84,31 @@ export function sanitizeRing2D(pts: Point2D[], minDist = 0.03): Point2D[] {
   return clean;
 }
 
+/**
+ * Subdivide straight or long edges in a closed 2D loop so no segment exceeds `maxStepMm`.
+ */
+export function subdivideRing2D(pts: Point2D[], maxStepMm = 2.5): Point2D[] {
+  const clean = sanitizeRing2D(pts, 0.05);
+  if (clean.length < 3) return clean;
+  const maxStep = Math.max(0.5, maxStepMm);
+  const out: Point2D[] = [];
+  const n = clean.length;
+
+  for (let i = 0; i < n; i++) {
+    const a = clean[i];
+    const b = clean[(i + 1) % n];
+    const dx = b.x - a.x;
+    const du = b.u - a.u;
+    const len = Math.hypot(dx, du);
+    const steps = Math.max(1, Math.ceil(len / maxStep));
+    for (let s = 0; s < steps; s++) {
+      const f = s / steps;
+      out.push({ x: a.x + dx * f, u: a.u + du * f });
+    }
+  }
+  return out;
+}
+
 export function ensureWinding2D(pts: Point2D[], ccw: boolean): Point2D[] {
   const clean = sanitizeRing2D(pts);
   if (clean.length < 3) return clean;
@@ -907,60 +932,105 @@ function buildAccessoryFootprint(part: PieceModel, targetDiameter: number): {
   }
 }
 
-function insetPolygon2D(polyCCW: Point2D[], insetMm: number): Point2D[] {
-  const n = polyCCW.length;
-  if (n < 3) return polyCCW;
+function buildEdgeCapsulePolygon(a: Point2D, b: Point2D, radius: number): Polygon {
+  const dx = b.x - a.x;
+  const du = b.u - a.u;
+  const ang = Math.atan2(du, dx);
+  const r = Math.max(0.2, radius);
+  const arcSegs = 5;
+  const ring: Ring = [];
 
+  for (let i = 0; i <= arcSegs; i++) {
+    const theta = ang + Math.PI * 0.5 + (i / arcSegs) * Math.PI;
+    ring.push([a.x + r * Math.cos(theta), a.u + r * Math.sin(theta)]);
+  }
+  for (let i = 0; i <= arcSegs; i++) {
+    const theta = ang - Math.PI * 0.5 + (i / arcSegs) * Math.PI;
+    ring.push([b.x + r * Math.cos(theta), b.u + r * Math.sin(theta)]);
+  }
+  if (ring.length > 0) ring.push([ring[0][0], ring[0][1]]);
+  return [ring];
+}
+
+function insetPolygon2D(polyCCW: Point2D[], insetMm: number): Point2D[] {
+  const clean = ensureWinding2D(polyCCW, true);
+  if (clean.length < 3 || insetMm <= 0.05) return clean;
+
+  const pc = getPolygonClipping();
+  const outerClip = toClipPolygon(clean);
+  const capsules: Polygon[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    const a = clean[i];
+    const b = clean[(i + 1) % clean.length];
+    capsules.push(buildEdgeCapsulePolygon(a, b, insetMm));
+  }
+
+  const diff = pc.difference(outerClip, ...capsules);
+  let bestPoly: Point2D[] | null = null;
+  let bestArea = 0;
+  for (const poly of diff) {
+    if (!poly[0] || poly[0].length < 4) continue;
+    const candidate = ensureWinding2D(
+      poly[0].slice(0, -1).map(([x, u]) => ({ x, u })),
+      true
+    );
+    const area = Math.abs(signedArea2D(candidate));
+    if (candidate.length >= 3 && area > bestArea) {
+      bestArea = area;
+      bestPoly = candidate;
+    }
+  }
+
+  if (bestPoly && bestArea > 9) {
+    return bestPoly;
+  }
+
+  // Fallback for extremely slender polygons: scale safely toward centroid
   let cx = 0;
   let cu = 0;
-  for (const p of polyCCW) {
+  for (const p of clean) {
     cx += p.x;
     cu += p.u;
   }
-  cx /= n;
-  cu /= n;
+  cx /= clean.length;
+  cu /= clean.length;
+  return ensureWinding2D(
+    clean.map((p) => ({ x: cx + (p.x - cx) * 0.55, u: cu + (p.u - cu) * 0.55 })),
+    true
+  );
+}
 
-  const out: Point2D[] = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const prev = polyCCW[(i - 1 + n) % n];
-    const curr = polyCCW[i];
-    const next = polyCCW[(i + 1) % n];
+function buildAccessoryInnerFootprint(
+  part: PieceModel,
+  outerCCW: Point2D[],
+  targetDiameter: number,
+  wall: number
+): Point2D[] {
+  const dia = clamp(Number.isFinite(targetDiameter) ? targetDiameter : 120, 24, 500);
+  const corner = clamp(Number.isFinite(part.accCorner) ? part.accCorner : 14, 0, dia * 0.45);
+  const innerCorner = Math.max(0, corner - wall);
 
-    const e1x = curr.x - prev.x;
-    const e1u = curr.u - prev.u;
-    const l1 = Math.max(1e-6, Math.hypot(e1x, e1u));
-    // Leftward inward normal for CCW boundary
-    const n1x = -e1u / l1;
-    const n1u = e1x / l1;
-
-    const e2x = next.x - curr.x;
-    const e2u = next.u - curr.u;
-    const l2 = Math.max(1e-6, Math.hypot(e2x, e2u));
-    const n2x = -e2u / l2;
-    const n2u = e2x / l2;
-
-    let bx = n1x + n2x;
-    let bu = n1u + n2u;
-    const bl = Math.hypot(bx, bu);
-    if (bl < 1e-4) {
-      bx = n1x;
-      bu = n1u;
-    } else {
-      bx /= bl;
-      bu /= bl;
+  switch (part.accShape) {
+    case "square": {
+      const w = Math.max(6, dia - 2 * wall);
+      return buildRoundedRect2D(w, w, Math.min(innerCorner, w * 0.48), 8);
     }
-
-    const cosHalf = clamp(bx * n1x + bu * n1u, 0.45, 1);
-    const miter = Math.min(insetMm / cosHalf, insetMm * 1.8);
-    const distFromCenter = Math.hypot(curr.x - cx, curr.u - cu);
-    const safeOffset = Math.min(miter, Math.max(0.2, distFromCenter - 2.0));
-    out[i] = {
-      x: curr.x + bx * safeOffset,
-      u: curr.u + bu * safeOffset,
-    };
+    case "rectangle": {
+      const w = Math.max(6, dia - 2 * wall);
+      const d = Math.max(6, dia * 0.68 - 2 * wall);
+      return buildRoundedRect2D(w, d, Math.min(innerCorner, Math.min(w, d) * 0.48), 8);
+    }
+    case "pill": {
+      const w = Math.max(6, dia - 2 * wall);
+      const d = Math.max(6, dia * 0.54 - 2 * wall);
+      return buildRoundedRect2D(w, d, Math.max(0, d * 0.495), 10);
+    }
+    case "drawn":
+      return insetPolygon2D(outerCCW, wall);
+    case "circle":
+    default:
+      return buildCircle2D(Math.max(4, dia * 0.5 - wall), 72);
   }
-
-  return ensureWinding2D(out, true);
 }
 
 function toClipPolygon(ring: Point2D[]): Polygon {
@@ -1014,8 +1084,7 @@ function buildSingleAccessory(part: PieceModel): BuiltGeometry {
   const rows = clamp(Math.round(Number.isFinite(part.accRows) ? part.accRows : 1), 1, 8);
 
   const { outer, halfW, halfD } = buildAccessoryFootprint(part, dia);
-  const cleanOuter = sanitizeRing2D(outer, 0.08);
-  const inner = sanitizeRing2D(insetPolygon2D(cleanOuter, wall), 0.08);
+  const rawInner = buildAccessoryInnerFootprint(part, outer, dia, wall);
 
   const { yTopFn, hasLipNotch, hasSlope } = computeSingleTopHeightFn(
     part,
@@ -1023,6 +1092,16 @@ function buildSingleAccessory(part: PieceModel): BuiltGeometry {
     floor,
     halfW,
     halfD
+  );
+
+  const needRimDetail = hasLipNotch || hasSlope;
+  const cleanOuter = sanitizeRing2D(
+    needRimDetail ? subdivideRing2D(outer, 2.5) : outer,
+    0.08
+  );
+  const inner = sanitizeRing2D(
+    needRimDetail ? subdivideRing2D(rawInner, 2.5) : rawInner,
+    0.08
   );
 
   const reservoirHeightMm = part.selfWatering
@@ -1070,10 +1149,11 @@ function buildSingleAccessory(part: PieceModel): BuiltGeometry {
         const clipped: MultiPolygon = pc.intersection(innerClip, rect);
         for (const poly of clipped) {
           if (!poly[0] || poly[0].length < 4) continue;
-          const pts = ensureWinding2D(
+          const rawPocket = ensureWinding2D(
             poly[0].slice(0, -1).map(([x, u]) => ({ x, u })),
             true
           );
+          const pts = needRimDetail ? sanitizeRing2D(subdivideRing2D(rawPocket, 2.5), 0.06) : rawPocket;
           if (pts.length >= 3 && Math.abs(signedArea2D(pts)) > 4) {
             pocketsCCW.push(pts);
           }
@@ -1094,86 +1174,76 @@ function buildSingleAccessory(part: PieceModel): BuiltGeometry {
     }
   }
 
-  // Single cavity lofted shell (supports smooth rounded bottom fillet, front slope, finger notch, and self-watering reservoir step)
+  // Single cavity lofted shell (supports decoupled outer/inner contours, rounded bottom fillet, front slope, finger notch, and self-watering reservoir step)
   const mesh = new ManifoldBuilder();
-  const n = cleanOuter.length;
   const vSteps = hasLipNotch || hasSlope ? 16 : 6;
   const innerSteps = part.accBottom === "rounded" || part.selfWatering ? 12 : 2;
 
-  // Outer wall
+  // Outer wall and bottom face
   mesh.addExtrudedWall(cleanOuter, () => 0, yTopFn, vSteps);
-
-  // Outer bottom face
   mesh.addCap2D(cleanOuter, [], () => 0, false);
 
-  // Inner wall rings from floor up to top rim (with optional rounded bottom fillet or self-watering reservoir ledge)
-  const innerTopPts = inner;
-  const innerTopRing: Vec3[] = innerTopPts.map((p) => ({
-    x: p.x,
-    y: yTopFn(p),
-    z: -p.u,
-  }));
-  const outerTopRing: Vec3[] = cleanOuter.map((p) => ({
-    x: p.x,
-    y: yTopFn(p),
-    z: -p.u,
-  }));
+  // Top rim triangulated cleanly across arbitrary outer/inner vertex counts
+  const innerCW = ensureWinding2D(inner, false);
+  mesh.addCap2D(cleanOuter, [innerCW], yTopFn, true);
 
-  const outerRimIdx = mesh.addRing(outerTopRing);
-  const innerRimIdx = mesh.addRing(innerTopRing);
-  for (let i = 0; i < n; i++) {
-    const i1 = (i + 1) % n;
-    mesh.addQuad(outerRimIdx[i], outerRimIdx[i1], innerRimIdx[i1], innerRimIdx[i]);
+  // Inner cavity rings from floor up to top rim using innerCW vertex count
+  const m = innerCW.length;
+  let inCx = 0;
+  let inCu = 0;
+  for (const p of innerCW) {
+    inCx += p.x;
+    inCu += p.u;
   }
+  inCx /= Math.max(1, m);
+  inCu /= Math.max(1, m);
 
-  const innerRingsIdx: number[][] = [];
+  const innerRingsIdx: number[][] = new Array(innerSteps + 1);
   const filletH = part.accBottom === "rounded" ? clamp((totalH - floor) * 0.24, 2, 12) : 0;
   const resH = reservoirHeightMm ?? 0;
 
-  let floorInnerPts = innerTopPts;
-  for (let s = innerSteps; s >= 0; s--) {
+  let floorInnerCW: Point2D[] = innerCW;
+  for (let s = 0; s <= innerSteps; s++) {
     const frac = s / innerSteps;
-    const pts: Vec3[] = new Array(n);
-    const cur2D: Point2D[] = new Array(n);
+    const pts: Vec3[] = new Array(m);
+    const cur2D: Point2D[] = new Array(m);
 
-    for (let i = 0; i < n; i++) {
-      const p = innerTopPts[i];
+    for (let i = 0; i < m; i++) {
+      const p = innerCW[i];
       const yTop = yTopFn(p);
       const yVal = floor + frac * (yTop - floor);
       let scale = 1.0;
 
-      if (part.selfWatering && resH > floor + 1 && yVal <= resH + 3) {
-        // Stepped internal reservoir chamber shelf at y = reservoirHeightMm
-        const shelfT = 1 - smoothstep(resH - 2, resH + 2, yVal);
-        scale *= 1 - 0.16 * shelfT;
+      if (s < innerSteps) {
+        if (part.selfWatering && resH > floor + 1 && yVal <= Math.min(resH + 2, yTop - 1.5)) {
+          // Stepped internal reservoir chamber shelf at y = reservoirHeightMm
+          const shelfT = 1 - smoothstep(resH - 2, resH + 2, yVal);
+          scale *= 1 - 0.16 * shelfT;
+        }
+
+        if (filletH > 0 && yVal < floor + filletH) {
+          const u = clamp((yVal - floor) / filletH, 0, 1);
+          const filletInset = (1 - Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)))) * 0.18;
+          scale *= 1 - filletInset;
+        }
       }
 
-      if (filletH > 0 && yVal < floor + filletH) {
-        const u = clamp((yVal - floor) / filletH, 0, 1);
-        const filletInset = (1 - Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)))) * 0.18;
-        scale *= 1 - filletInset;
-      }
-
-      const px = p.x * scale;
-      const pu = p.u * scale;
+      const px = inCx + (p.x - inCx) * scale;
+      const pu = inCu + (p.u - inCu) * scale;
       cur2D[i] = { x: px, u: pu };
       pts[i] = { x: px, y: yVal, z: -pu };
     }
 
-    if (s === innerSteps) {
-      innerRingsIdx.push(innerRimIdx);
-    } else {
-      innerRingsIdx.push(mesh.addRing(pts));
-    }
+    innerRingsIdx[s] = mesh.addRing(pts);
     if (s === 0) {
-      floorInnerPts = cur2D;
+      floorInnerCW = cur2D;
     }
   }
 
-  for (let r = 0; r < innerRingsIdx.length - 1; r++) {
-    for (let i = 0; i < n; i++) {
-      const i1 = (i + 1) % n;
-      // Top ring to lower ring: inward normal into cavity
+  for (let r = 0; r < innerSteps; r++) {
+    for (let i = 0; i < m; i++) {
+      const i1 = (i + 1) % m;
+      // Moving upward along CW hole boundary: inward normal points into cavity, top edge opposes cap hole edge
       mesh.addQuad(
         innerRingsIdx[r][i],
         innerRingsIdx[r][i1],
@@ -1183,7 +1253,7 @@ function buildSingleAccessory(part: PieceModel): BuiltGeometry {
     }
   }
 
-  mesh.addCap2D(ensureWinding2D(floorInnerPts, true), [], () => floor, true);
+  mesh.addCap2D(ensureWinding2D(floorInnerCW, true), [], () => floor, true);
 
   return mesh.finalize(warnings, metadata);
 }
@@ -1353,9 +1423,9 @@ function buildPlateAccessory(part: PieceModel): BuiltGeometry {
     });
   }
 
-  // Solid coaster disc with finely sampled top relief heightfield
+  // Solid coaster disc with finely sampled top relief heightfield (subdivide straight perimeter edges for uniform tangential resolution)
   const radialRings = 36;
-  const perimeter = sanitizeRing2D(outer, 0.03);
+  const perimeter = sanitizeRing2D(subdivideRing2D(outer, 3.5), 0.03);
   const perimCount = perimeter.length;
 
   const mesh = new ManifoldBuilder();
@@ -1561,10 +1631,11 @@ function buildClusterAccessory(part: PieceModel): BuiltGeometry {
     true
   );
 
-  // Inner cup cavities (scaled proportionally with draft so cavities never merge or pierce outer wall)
+  // Inner cup cavities (scaled proportionally with draft at BOTH floor and top so cavities stay concentric with outer draft)
   const sanitizedOuter = sanitizeRing2D(outerCCW, 0.08);
   const pocketsCCW = centers.map((c) => sanitizeRing2D(makeCupLoop(c.x, c.u, innerR, 40), 0.08));
   const topDraftScale = clamp(1 + Math.tan(draftDeg * DEG_TO_RAD) * (cupH / Math.max(12, cupR)) * 0.35, 0.78, 1.35);
+  const floorDraftScale = 1 + (topDraftScale - 1) * (floor / cupH);
 
   const mesh = new ManifoldBuilder();
   const outerTop = sanitizedOuter.map((p) => ({ x: p.x * topDraftScale, u: p.u * topDraftScale }));
@@ -1586,14 +1657,16 @@ function buildClusterAccessory(part: PieceModel): BuiltGeometry {
 
   for (let i = 0; i < pocketsCCW.length; i++) {
     const holeCW = ensureWinding2D(pocketsCCW[i], false);
+    const holeFloorCW = holeCW.map((p) => ({ x: p.x * floorDraftScale, u: p.u * floorDraftScale }));
     const holeTopCW = holeCW.map((p) => ({ x: p.x * topDraftScale, u: p.u * topDraftScale }));
-    const holeBotIdx = mesh.addRing(holeCW.map((p) => ({ x: p.x, y: floor, z: -p.u })));
+    const holeBotIdx = mesh.addRing(holeFloorCW.map((p) => ({ x: p.x, y: floor, z: -p.u })));
     const holeTopIdx = mesh.addRing(holeTopCW.map((p) => ({ x: p.x, y: cupH, z: -p.u })));
     for (let k = 0; k < holeCW.length; k++) {
       const k1 = (k + 1) % holeCW.length;
       mesh.addQuad(holeBotIdx[k], holeBotIdx[k1], holeTopIdx[k1], holeTopIdx[k]);
     }
-    mesh.addCap2D(pocketsCCW[i], [], () => floor, true);
+    const holeFloorCCW = pocketsCCW[i].map((p) => ({ x: p.x * floorDraftScale, u: p.u * floorDraftScale }));
+    mesh.addCap2D(holeFloorCCW, [], () => floor, true);
   }
 
   return mesh.finalize(warnings, metadata);

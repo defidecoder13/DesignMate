@@ -599,4 +599,151 @@ describe("buildAccessoryGeometry across all modes and selfWatering", () => {
     expect(headUpright.rotation.x).toBeCloseTo(0, 4);
     expect(headFront.rotation.x).toBeCloseTo(Math.PI * 0.5, 4);
   });
+
+  it("handles small accCorner vs wallThickness, lip notches on rectilinear footprints, negative clusterDraft, and square/rect plate relief sampling", () => {
+    // Critical #1: wallThickness >= accCorner and concave drawn polygons must never crash or create bow-ties
+    for (const part of [
+      createDefaultPart({
+        category: "acessorio",
+        accessoryMode: "single",
+        accShape: "rectangle",
+        accCorner: 2,
+        wallThickness: 2,
+        accDepth: 36,
+      }),
+      createDefaultPart({
+        category: "acessorio",
+        accessoryMode: "single",
+        accShape: "square",
+        accCorner: 2,
+        wallThickness: 3.5,
+        accDepth: 36,
+        accBottom: "rounded",
+      }),
+      createDefaultPart({
+        category: "acessorio",
+        accessoryMode: "single",
+        accShape: "drawn",
+        wallThickness: 3.2,
+        accDepth: 40,
+        drawnPoly: [
+          [1, 0],
+          [0.35, 0.3],
+          [0.2, 1],
+          [-0.4, 0.35],
+          [-1, 0.2],
+          [-0.3, -0.35],
+          [0.1, -1],
+          [0.4, -0.3],
+        ],
+      }),
+    ]) {
+      const built = buildAccessoryGeometry(part);
+      expect(built.isClosedManifold).toBe(true);
+      expect(verifyClosedManifold(built.geometry)).toBe(true);
+      expect(computeSignedVolume(built.geometry)).toBeGreaterThan(0);
+    }
+
+    // Important #1: accNotch and selfWatering measurably carve a front rim notch on square, rectangle, and pill
+    for (const accShape of ["square", "rectangle", "pill"] as const) {
+      const notched = buildAccessoryGeometry(
+        createDefaultPart({
+          category: "acessorio",
+          accessoryMode: "single",
+          accShape,
+          maxDiameter: 120,
+          accDepth: 48,
+          accNotch: true,
+        })
+      );
+      expect(notched.isClosedManifold).toBe(true);
+      expect(verifyClosedManifold(notched.geometry)).toBe(true);
+
+      const pos = notched.geometry.getAttribute("position") as THREE.BufferAttribute;
+      let minFrontCenterTopY = Number.POSITIVE_INFINITY;
+      let maxBackTopY = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (y > 20 && z > 15 && Math.abs(x) < 4) {
+          if (y < minFrontCenterTopY) minFrontCenterTopY = y;
+        }
+        if (z < -15 && y > maxBackTopY) {
+          maxBackTopY = y;
+        }
+      }
+      expect(maxBackTopY).toBeCloseTo(48, 0.5);
+      expect(minFrontCenterTopY).toBeLessThan(maxBackTopY - 4);
+    }
+
+    // Important #2: negative clusterDraft (-10 deg) with 5 cups keeps inner cavities strictly inside outer wall
+    for (const arrange of ["row", "arc"] as const) {
+      const negCluster = buildAccessoryGeometry(
+        createDefaultPart({
+          category: "acessorio",
+          accessoryMode: "cluster",
+          clusterCups: 5,
+          clusterArrange: arrange,
+          clusterCupShape: "circle",
+          clusterCupLen: 40,
+          floorThickness: 6,
+          wallThickness: 2.0,
+          clusterDraft: -10,
+          clusterFillet: 6,
+        })
+      );
+      expect(negCluster.isClosedManifold).toBe(true);
+      expect(verifyClosedManifold(negCluster.geometry)).toBe(true);
+      expect(computeSignedVolume(negCluster.geometry)).toBeGreaterThan(0);
+
+      // Verify outer X span at y = 6 strictly exceeds all inner floor X coordinates by >= ~1 mm
+      const pos = negCluster.geometry.getAttribute("position") as THREE.BufferAttribute;
+      let maxOuterAtFloor = 0;
+      let maxFloorVertexX = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = Math.abs(pos.getX(i));
+        const y = pos.getY(i);
+        if (y < 0.1) {
+          if (x > maxOuterAtFloor) maxOuterAtFloor = x;
+        } else if (Math.abs(y - 6) < 0.05) {
+          if (x > maxFloorVertexX) maxFloorVertexX = x;
+        }
+      }
+      expect(maxFloorVertexX).toBeLessThan(maxOuterAtFloor - 1.5);
+    }
+
+    // Important #3: square and rectangle coasters sample radial relief along mid-edge cardinal directions
+    for (const accShape of ["square", "rectangle"] as const) {
+      const coaster = buildAccessoryGeometry(
+        createDefaultPart({
+          category: "acessorio",
+          accessoryMode: "plate",
+          accShape,
+          maxDiameter: 110,
+          floorThickness: 2.4,
+          platePattern: "rings",
+          plateDensity: 6,
+          plateDepth: 2.4,
+          plateVazado: false,
+        })
+      );
+      expect(coaster.isClosedManifold).toBe(true);
+      expect(verifyClosedManifold(coaster.geometry)).toBe(true);
+
+      const pos = coaster.geometry.getAttribute("position") as THREE.BufferAttribute;
+      let minCardinalTopY = Number.POSITIVE_INFINITY;
+      let maxCardinalTopY = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (y > 2.0 && Math.abs(x) < 3 && Math.abs(z) > 10) {
+          if (y < minCardinalTopY) minCardinalTopY = y;
+          if (y > maxCardinalTopY) maxCardinalTopY = y;
+        }
+      }
+      expect(maxCardinalTopY - minCardinalTopY).toBeGreaterThan(1.5);
+    }
+  });
 });
