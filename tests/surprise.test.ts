@@ -331,4 +331,42 @@ describe("surprise engine & taste learning", () => {
     expect(dislikedSectionHits).toBeLessThan(neutralSectionHits);
     expect(dislikedPresetHits).toBeLessThanOrEqual(neutralPresetHits);
   });
+
+  it("preserves bottomOpen and selfWatering when lockFamily is false and same family is sampled", () => {
+    const taste = createEmptyTasteProfile();
+
+    // First rng value 0 picks ALL_FAMILIES[0] === "vaso"
+    const openVase = createDefaultPart({
+      category: "vaso",
+      role: "vaso",
+      bottomOpen: true,
+      selfWatering: false,
+    });
+    let callIdx = 0;
+    const vaseSameFamilyRng = () => (callIdx++ === 0 ? 0.0 : 0.42);
+    const vaseVariant = generateSurpriseVariation(openVase, taste, {
+      lockFamily: false,
+      rng: vaseSameFamilyRng,
+    });
+    expect(vaseVariant.category).toBe("vaso");
+    expect(vaseVariant.bottomOpen).toBe(true);
+    expect(vaseVariant.selfWatering).toBe(false);
+
+    // First rng value 0.58 picks ALL_FAMILIES[3] === "acessorio"
+    const selfWateringPot = createDefaultPart({
+      category: "acessorio",
+      role: "acessorio",
+      bottomOpen: false,
+      selfWatering: true,
+    });
+    let accIdx = 0;
+    const accSameFamilyRng = () => (accIdx++ === 0 ? 0.58 : 0.42);
+    const accVariant = generateSurpriseVariation(selfWateringPot, taste, {
+      lockFamily: false,
+      rng: accSameFamilyRng,
+    });
+    expect(accVariant.category).toBe("acessorio");
+    expect(accVariant.selfWatering).toBe(true);
+    expect(accVariant.bottomOpen).toBe(false);
+  });
 });

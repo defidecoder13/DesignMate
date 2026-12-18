@@ -263,11 +263,11 @@ describe("toolpathView.ts — Line & Bead Toolpath Renderer", () => {
     const bounds1 = getBoxYBounds(layer1Only);
     expect(bounds1.minY).toBeCloseTo(0.2, 4);
     expect(bounds1.maxY).toBeCloseTo(0.2, 4);
-    // Print-space X=[10,20], Y=[20,30] -> Three.js X=[10,20], Z=[20,30]
+    // Print-space X=[10,20], Y=[20,30] -> Three.js X=[10,20], Z=[-30,-20]
     expect(bounds1.minX).toBeCloseTo(10, 4);
     expect(bounds1.maxX).toBeCloseTo(20, 4);
-    expect(bounds1.minZ).toBeCloseTo(20, 4);
-    expect(bounds1.maxZ).toBeCloseTo(30, 4);
+    expect(bounds1.minZ).toBeCloseTo(-30, 4);
+    expect(bounds1.maxZ).toBeCloseTo(-20, 4);
 
     const allLayers = buildToolpathVisual(slice, {
       mode: "line",

@@ -138,7 +138,8 @@ function applyCuraSettingJson(
       } else if (k === "material_bed_temperature" && meta.bedTempC === undefined) {
         meta.bedTempC = parseNumberValue(strVal);
       } else if (k === "line_width" && extra.lineWidthMm === undefined) {
-        extra.lineWidthMm = parseNumberValue(strVal);
+        const lw = parseNumberValue(strVal);
+        if (lw !== undefined && lw > 0) extra.lineWidthMm = lw;
       }
     };
 
@@ -455,7 +456,9 @@ export function parseGcodeMetadata(
   }
 
   if (curaSetting3Chunks.length > 0) {
-    applyCuraSettingJson(curaSetting3Chunks, meta, { lineWidthMm: curaLineWidthMm });
+    const curaState = { lineWidthMm: curaLineWidthMm };
+    applyCuraSettingJson(curaSetting3Chunks, meta, curaState);
+    curaLineWidthMm = curaState.lineWidthMm;
   }
 
   if (!meta.printer && fallbackPrinter) meta.printer = fallbackPrinter;

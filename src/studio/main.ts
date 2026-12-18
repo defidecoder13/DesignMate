@@ -327,16 +327,18 @@ export function createStudioApp(
       const isActive = store.activeView === view;
       el.hidden = !isActive;
 
-      if (isActive && view !== "studio") {
+      if (view !== "studio") {
         const prevCleanup = mountedViewCleanups.get(view);
         if (prevCleanup) {
           prevCleanup();
           mountedViewCleanups.delete(view);
         }
-        const mounter = hooks.onMountView ?? mountDefaultView;
-        const cleanup = mounter(view, el);
-        if (typeof cleanup === "function") {
-          mountedViewCleanups.set(view, cleanup);
+        if (isActive) {
+          const mounter = hooks.onMountView ?? mountDefaultView;
+          const cleanup = mounter(view, el);
+          if (typeof cleanup === "function") {
+            mountedViewCleanups.set(view, cleanup);
+          }
         }
       }
     }

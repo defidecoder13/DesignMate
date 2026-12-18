@@ -443,7 +443,7 @@ export type ToolpathMoveKind =
 export interface ToolpathPoint {
   /** Print-space X in mm (`x_print = x_three`) */
   x: number;
-  /** Print-space Y in mm (`y_print = z_three`) */
+  /** Print-space Y in mm (`y_print = -z_three`) */
   y: number;
   /** Print-space Z in mm (`z_print = y_three`, vertical height above build plate) */
   z: number;

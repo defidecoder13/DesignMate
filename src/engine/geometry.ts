@@ -73,8 +73,10 @@ function evalTextureEnvelope(
   toRaw: number,
   featherRaw: number
 ): number {
-  const from = clamp(Math.min(fromRaw, toRaw), 0, 1);
-  const to = clamp(Math.max(fromRaw, toRaw), 0, 1);
+  const fromSafe = Number.isFinite(fromRaw) ? fromRaw : 0;
+  const toSafe = Number.isFinite(toRaw) ? toRaw : 1;
+  const from = clamp(Math.min(fromSafe, toSafe), 0, 1);
+  const to = clamp(Math.max(fromSafe, toSafe), 0, 1);
   if (to - from < 1e-4) return 0;
 
   const feather = clamp(Number.isFinite(featherRaw) ? featherRaw : 0.08, 0.001, 0.5);

@@ -354,8 +354,9 @@ export function generateSurpriseVariation(
       ? base.role
       : FAMILY_DEFAULT_ROLE[targetCategory];
 
-  const nextBottomOpen = lockFamily ? base.bottomOpen : false;
-  const nextSelfWatering = lockFamily ? base.selfWatering : false;
+  const sameFamily = lockFamily || targetCategory === base.category;
+  const nextBottomOpen = sameFamily ? base.bottomOpen : false;
+  const nextSelfWatering = sameFamily ? base.selfWatering : false;
 
   // Guardrail: watertight vases and self-watering pots cannot use perforating reliefs.
   const disallowPerforation =

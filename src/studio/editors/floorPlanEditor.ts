@@ -521,11 +521,11 @@ export function createFloorPlanEditor(
   return {
     update(opts) {
       if (opts.mode) mode = opts.mode;
-      if (opts.polygon) {
-        polygon = opts.polygon.map(([x, y]) => [x, y]);
+      if ("polygon" in opts) {
+        polygon = (opts.polygon ?? []).map(([x, y]) => [x, y]);
       }
-      if (opts.islands) {
-        islands = opts.islands.map((isl) => isl.map(([x, y]) => [x, y]));
+      if ("islands" in opts) {
+        islands = (opts.islands ?? []).map((isl) => isl.map(([x, y]) => [x, y]));
       }
       render();
     },

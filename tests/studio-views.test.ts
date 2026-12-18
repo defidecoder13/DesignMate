@@ -15,7 +15,7 @@ import {
   savePrintNote,
   saveProject,
 } from "../src/storage/db";
-import { getPrefs } from "../src/storage/prefs";
+import { getPrefs, PREFS_STORAGE_KEY } from "../src/storage/prefs";
 import { createStudioApp } from "../src/studio/main";
 import { createStudioStore, hydrateInitialProjectFromSearch } from "../src/studio/store";
 import { mountLibraryView } from "../src/studio/views/libraryView";
@@ -722,6 +722,46 @@ describe("DesignMate Studio Views & Modals (Task 12)", () => {
     root.querySelector<HTMLButtonElement>('[data-inspector-tab="slicer"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-action="open-presets"]')!.click();
     expect(app.getSlot("modal")?.querySelector("[data-preset-clearance]")).not.toBeNull();
+
+    // Verify reloadPrefs() syncs data-theme onto document.documentElement
+    localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: "light", lang: "en" })
+    );
+    app.store.reloadPrefs();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+    app.dispose();
+  });
+
+  it("unmounts non-studio view cleanups immediately when navigating away and back to studio", () => {
+    const root = loadStudioBodyIntoDom();
+    const libraryCleanup = vi.fn();
+    const notesCleanup = vi.fn();
+
+    const app = createStudioApp(root, {
+      initialSearch: "?family=vaso",
+      hooks: {
+        onMountView: (view) => {
+          if (view === "library") return libraryCleanup;
+          if (view === "notes") return notesCleanup;
+          return undefined;
+        },
+      },
+    });
+
+    root.querySelector<HTMLButtonElement>('[data-nav-view="library"]')!.click();
+    expect(libraryCleanup).toHaveBeenCalledTimes(0);
+
+    // Navigating to studio immediately runs library cleanup
+    root.querySelector<HTMLButtonElement>('[data-nav-view="studio"]')!.click();
+    expect(libraryCleanup).toHaveBeenCalledTimes(1);
+
+    // Navigating to notes and then back to studio cleans up notes immediately
+    root.querySelector<HTMLButtonElement>('[data-nav-view="notes"]')!.click();
+    expect(notesCleanup).toHaveBeenCalledTimes(0);
+    root.querySelector<HTMLButtonElement>('[data-nav-view="studio"]')!.click();
+    expect(notesCleanup).toHaveBeenCalledTimes(1);
 
     app.dispose();
   });

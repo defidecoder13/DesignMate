@@ -16,7 +16,7 @@ import {
   resolvePrinterConfig,
 } from "../src/slicer/printers";
 import { slicePartToToolpath } from "../src/slicer/toolpath";
-import { handleWorkerMessage } from "../src/slicer/worker";
+import { handleWorkerMessage, toOwnedFloat32Array } from "../src/slicer/worker";
 
 function makeBoxGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
   const geom = new THREE.BoxGeometry(w, h, d);
@@ -288,6 +288,137 @@ describe("exporters.ts — STL, 3MF, G-code, and .gcode.3mf", () => {
 
     built.geometry.dispose();
   });
+
+  it("maintains Y-axis parity across STL, 3MF, G-code, and .gcode.3mf for an asymmetric drawnPoly piece", () => {
+    // Wide flat base at y_poly=-0.3 (print -Y), narrow tip at y_poly=+0.9 (print +Y / Three.js -Z)
+    const part = createDefaultPart({
+      category: "vaso",
+      presetId: "cilindro",
+      height: 16,
+      maxDiameter: 40,
+      sectionType: "drawn",
+      drawnPoly: [
+        [-0.8, -0.3],
+        [0.8, -0.3],
+        [0.2, 0.9],
+        [-0.2, 0.9],
+      ],
+      rings: [
+        { t: 0, r: 1 },
+        { t: 1, r: 1 },
+      ],
+      bottomOpen: false,
+    });
+    const printer = resolvePrinterConfig("bambu-p1s");
+    const cfg = createDefaultSlicerConfig({
+      printerId: "bambu-p1s",
+      filamentId: "generic-pla",
+      layerH: 0.6,
+      nozzleMm: 0.6,
+      vaseMode: "normal",
+      perimeters: 1,
+      fillDensity: 0,
+    });
+
+    const built = buildPieceGeometry(part);
+    const slice = slicePartToToolpath(part, cfg);
+
+    // Three.js mesh sits with narrow tip in -Z_three (+Y_print)
+    built.geometry.computeBoundingBox();
+    const meshBox = built.geometry.boundingBox!;
+    expect(meshBox.min.z + meshBox.max.z).toBeLessThan(0);
+
+    // Helper: compute Y bounds and compare X-span of upper (+Y) vs lower (-Y) half around midY
+    const analyzePoints = (pts: Array<{ x: number; y: number }>) => {
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const p of pts) {
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const midY = (minY + maxY) * 0.5;
+      const span = maxY - minY;
+      let upMinX = Infinity;
+      let upMaxX = -Infinity;
+      let loMinX = Infinity;
+      let loMaxX = -Infinity;
+      for (const p of pts) {
+        if (p.y >= midY + span * 0.25) {
+          if (p.x < upMinX) upMinX = p.x;
+          if (p.x > upMaxX) upMaxX = p.x;
+        } else if (p.y <= midY - span * 0.25) {
+          if (p.x < loMinX) loMinX = p.x;
+          if (p.x > loMaxX) loMaxX = p.x;
+        }
+      }
+      return {
+        minY,
+        maxY,
+        midY,
+        upperSpanX: upMaxX - upMinX,
+        lowerSpanX: loMaxX - loMinX,
+      };
+    };
+
+    // 1. Binary STL
+    const stlBytes = exportBinaryStl(built.geometry);
+    const stlView = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength);
+    const stlTris = stlView.getUint32(80, true);
+    const stlPts: Array<{ x: number; y: number }> = [];
+    for (let t = 0; t < stlTris; t++) {
+      const base = 84 + t * 50;
+      for (let v = 0; v < 3; v++) {
+        stlPts.push({
+          x: stlView.getFloat32(base + 12 + v * 12, true),
+          y: stlView.getFloat32(base + 12 + v * 12 + 4, true),
+        });
+      }
+    }
+    const stlStats = analyzePoints(stlPts);
+    expect(stlStats.midY).toBeGreaterThan(2);
+    expect(stlStats.upperSpanX).toBeLessThan(stlStats.lowerSpanX * 0.75);
+
+    // 2. 3MF (uncentered to check absolute quadrant, and centered default)
+    const threemfBytes = export3mf([{ name: "Asym", geometry: built.geometry }], {
+      arrangeBuildPlate: false,
+    });
+    const threemfXml = strFromU8(unzipSync(threemfBytes)["3D/3dmodel.model"]);
+    const threemfPts = Array.from(
+      threemfXml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="[^"]+"\/>/g)
+    ).map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+    const threemfStats = analyzePoints(threemfPts);
+    expect(threemfStats.midY).toBeGreaterThan(2);
+    expect(threemfStats.upperSpanX).toBeLessThan(threemfStats.lowerSpanX * 0.75);
+
+    // 3. G-code text
+    const gcodeText = exportGcodeText(slice, printer, cfg);
+    const bedCenterY = printer.bedDepth * 0.5;
+    const gcodePts = Array.from(
+      gcodeText.matchAll(/^G1\s+X([\d.-]+)\s+Y([\d.-]+)\s+Z[\d.-]+\s+E[\d.-]+/gm)
+    ).map((m) => ({ x: Number(m[1]) - printer.bedWidth * 0.5, y: Number(m[2]) - bedCenterY }));
+    const gcodeStats = analyzePoints(gcodePts);
+    expect(gcodeStats.midY).toBeGreaterThan(2);
+    expect(gcodeStats.upperSpanX).toBeLessThan(gcodeStats.lowerSpanX * 0.75);
+
+    // 4. .gcode.3mf (both 3D/3dmodel.model and Metadata/plate_1.gcode)
+    const gcode3mfFiles = unzipSync(exportGcode3mf(slice, built.geometry, printer, cfg));
+    const g3ModelXml = strFromU8(gcode3mfFiles["3D/3dmodel.model"]);
+    const g3ModelPts = Array.from(
+      g3ModelXml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="[^"]+"\/>/g)
+    ).map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+    const g3ModelStats = analyzePoints(g3ModelPts);
+    expect(g3ModelStats.upperSpanX).toBeLessThan(g3ModelStats.lowerSpanX * 0.75);
+
+    const g3Gcode = strFromU8(gcode3mfFiles["Metadata/plate_1.gcode"]);
+    const g3GcodePts = Array.from(
+      g3Gcode.matchAll(/^G1\s+X([\d.-]+)\s+Y([\d.-]+)\s+Z[\d.-]+\s+E[\d.-]+/gm)
+    ).map((m) => ({ x: Number(m[1]) - printer.bedWidth * 0.5, y: Number(m[2]) - bedCenterY }));
+    const g3GcodeStats = analyzePoints(g3GcodePts);
+    expect(g3GcodeStats.midY).toBeGreaterThan(2);
+    expect(g3GcodeStats.upperSpanX).toBeLessThan(g3GcodeStats.lowerSpanX * 0.75);
+
+    built.geometry.dispose();
+  });
 });
 
 describe("gcodeParser.ts — Multi-slicer header parser & .bgcode rejection", () => {
@@ -455,6 +586,21 @@ describe("gcodeParser.ts — Multi-slicer header parser & .bgcode rejection", ()
     expect(res.metadata.layerHeightMm).toBe(0.3);
   });
 
+  it("extracts Cura SETTING_3 line_width for fallback volumetricSpeed calculation", () => {
+    const gcode = [
+      ";Generated with Cura_SteamEngine 5.7.0",
+      ';SETTING_3 {"machine_nozzle_size": 0.4, "layer_height": 0.2, "speed_print": 60, "line_width": 0.8}',
+      "G28",
+    ].join("\n");
+
+    const res = parseGcodeMetadata(gcode);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.metadata.slicer).toBe("cura");
+    // 60 * 0.2 * 0.8 = 9.6 (not default 0.4 * 1.125 = 0.45 -> 5.4)
+    expect(res.metadata.volumetricSpeed).toBeCloseTo(9.6, 2);
+  });
+
   it("rejects binary .bgcode (GCDE header) in ArrayBuffer or string", () => {
     const buf = new Uint8Array([0x47, 0x43, 0x44, 0x45, 0x01, 0x00, 0x00, 0x00]).buffer;
     const resBuf = parseGcodeMetadata(buf, "print.bgcode");
@@ -559,5 +705,27 @@ describe("worker.ts — Typed Web Worker RPC handler", () => {
       const files = unzipSync(gcode3mfRes.response.bytes!);
       expect(files["Metadata/plate_1.gcode.md5"]).toBeDefined();
     }
+  });
+
+  it("toOwnedFloat32Array respects itemSize stride for non-Float32Array and interleaved attributes", () => {
+    // 2D UV attribute backed by Float64Array
+    const uvAttr = new THREE.BufferAttribute(new Float64Array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]), 2);
+    const ownedUv = toOwnedFloat32Array(uvAttr);
+    expect(ownedUv).toBeInstanceOf(Float32Array);
+    expect(ownedUv!.length).toBe(6);
+    expect(Array.from(ownedUv!).map((v) => Number(v.toFixed(3)))).toEqual([
+      0.1, 0.2, 0.3, 0.4, 0.5, 0.6,
+    ]);
+
+    // 4D tangent/color attribute backed by InterleavedBuffer
+    const ib = new THREE.InterleavedBuffer(
+      new Float32Array([1, 2, 3, 4, 99, 5, 6, 7, 8, 99]),
+      5
+    );
+    const interAttr = new THREE.InterleavedBufferAttribute(ib, 4, 0);
+    const ownedVec4 = toOwnedFloat32Array(interAttr);
+    expect(ownedVec4).toBeInstanceOf(Float32Array);
+    expect(ownedVec4!.length).toBe(8);
+    expect(Array.from(ownedVec4!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 });

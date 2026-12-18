@@ -139,26 +139,32 @@ function buildPartGeometryForWorker(
   return buildPieceGeometry(part, options);
 }
 
-function toOwnedFloat32Array(
+export function toOwnedFloat32Array(
   attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined
 ): Float32Array | null {
   if (!attr) return null;
   const arr = attr.array;
+  const itemSize = attr.itemSize;
   const isInterleaved =
     "isInterleavedBufferAttribute" in attr && Boolean(attr.isInterleavedBufferAttribute);
   if (
     !isInterleaved &&
     arr instanceof Float32Array &&
     arr.byteOffset === 0 &&
-    arr.length === attr.count * attr.itemSize
+    arr.length === attr.count * itemSize
   ) {
     return new Float32Array(arr);
   }
-  const out = new Float32Array(attr.count * attr.itemSize);
+  const out = new Float32Array(attr.count * itemSize);
   for (let i = 0; i < attr.count; i++) {
-    out[i * 3] = attr.getX(i);
-    if (attr.itemSize > 1) out[i * 3 + 1] = attr.getY(i);
-    if (attr.itemSize > 2) out[i * 3 + 2] = attr.getZ(i);
+    const base = i * itemSize;
+    for (let c = 0; c < itemSize; c++) {
+      if (c === 0) out[base] = attr.getX(i);
+      else if (c === 1) out[base + 1] = attr.getY(i);
+      else if (c === 2) out[base + 2] = attr.getZ(i);
+      else if (c === 3) out[base + 3] = attr.getW(i);
+      else if (!isInterleaved) out[base + c] = arr[base + c] ?? 0;
+    }
   }
   return out;
 }

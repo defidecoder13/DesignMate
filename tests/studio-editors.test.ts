@@ -79,9 +79,16 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     document.body.innerHTML = "";
   });
 
-  it("contains zero forbidden branding, paywall, cookie, or external asset strings", () => {
+  it("contains zero forbidden branding, paywall, cookie, or external asset strings", async () => {
+    const fsSpec = "node:fs";
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (path: string, encoding: string) => string;
+    };
+    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd();
+    const tokensCssRaw = readFileSync(`${cwd}/src/styles/tokens.css`, "utf8");
     const sources: Array<[string, string]> = [
       ["studio.html", studioHtmlRaw],
+      ["src/styles/tokens.css", tokensCssRaw],
       ["src/styles/studio.css", studioCssRaw],
       ["src/studio/main.ts", mainTsRaw],
       ["src/studio/store.ts", storeTsRaw],
@@ -103,6 +110,18 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     }
     expect(studioHtmlRaw).toContain("/favicon.svg");
     expect(studioHtmlRaw).toContain("/src/studio/main.ts");
+    expect(tokensCssRaw).toMatch(/\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
+
+    // Verify [hidden] overrides display:flex/grid rules in jsdom computed style
+    const styleEl = document.createElement("style");
+    styleEl.textContent = `.dm-viewport-fallback { display: flex; } ${tokensCssRaw}`;
+    document.head.appendChild(styleEl);
+    const fallbackEl = document.createElement("div");
+    fallbackEl.className = "dm-viewport-fallback";
+    fallbackEl.hidden = true;
+    document.body.appendChild(fallbackEl);
+    expect(getComputedStyle(fallbackEl).display).toBe("none");
+    styleEl.remove();
   });
 
   it("supports 50-step Undo/Redo state snapshots and URL hydration (?family= and ?fromMicro=)", () => {
@@ -324,6 +343,18 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     host.querySelector<HTMLButtonElement>('[data-fp-clear]')!.click();
     expect(poly.length).toBe(0);
 
+    // Passing polygon: undefined in update() clears stale vertices
+    fpEditor.update({
+      polygon: [
+        [0.5, 0],
+        [0, 0.5],
+        [-0.5, 0],
+      ],
+    });
+    expect(host.querySelectorAll("[data-fp-vertex]").length).toBe(3);
+    fpEditor.update({ polygon: undefined });
+    expect(host.querySelectorAll("[data-fp-vertex]").length).toBe(0);
+
     fpEditor.dispose();
 
     // Islands mode for coaster plateDrawnIslands (supports multiple islands / cutouts)
@@ -355,6 +386,8 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
 
     expect(islands.length).toBe(2);
     expect(islands[1].length).toBeGreaterThanOrEqual(3);
+    islandsEditor.update({ islands: undefined });
+    expect(host.querySelectorAll("[data-fp-vertex]").length).toBe(0);
     islandsEditor.dispose();
   });
 
@@ -630,6 +663,39 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     expect(printerSel.value).toBe(app.store.project.slicer.printerId);
     expect(nozzleSel.value).toBe(String(app.store.project.slicer.nozzleMm));
     expect(Number(nozzleTempInput.value)).toBe(app.store.project.slicer.nozzleTempC);
+
+    // 6. Sibling part add/rename/delete refreshes <select data-fit="to"> options on Relief tab
+    const origPartId = app.store.project.activePartId;
+    root.querySelector<HTMLButtonElement>('[data-inspector-tab="relief"]')!.click();
+    app.store.updateActivePart((p) => {
+      p.fit.role = "male";
+    });
+    const getFitToOptions = () =>
+      Array.from(root.querySelectorAll<HTMLOptionElement>('[data-fit="to"] option')).map((o) => ({
+        value: o.value,
+        label: o.textContent,
+      }));
+    expect(getFitToOptions().length).toBe(1); // Only "(Unlinked)"
+
+    const sibling = app.store.addPart("cupula");
+    app.store.selectPart(origPartId);
+    expect(getFitToOptions().some((o) => o.value === sibling.id && o.label === sibling.name)).toBe(
+      true
+    );
+
+    app.store.commitChange(
+      (draft) => {
+        const target = draft.parts.find((p) => p.id === sibling.id);
+        if (target) target.name = "Renamed Shade";
+      },
+      { geometryDirty: false, sliceDirty: false }
+    );
+    expect(
+      getFitToOptions().some((o) => o.value === sibling.id && o.label === "Renamed Shade")
+    ).toBe(true);
+
+    app.store.removePart(sibling.id);
+    expect(getFitToOptions().some((o) => o.value === sibling.id)).toBe(false);
 
     app.dispose();
   });

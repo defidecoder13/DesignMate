@@ -209,6 +209,10 @@ export function createInspector(
 
   const getSignature = (): string => {
     const part = store.getActivePart();
+    const fitTargetsSig =
+      part.fit?.role && part.fit.role !== "none"
+        ? store.project.parts.map((p) => `${p.id}:${p.name}`).join(",")
+        : "";
     return [
       store.activeInspectorTab,
       store.lang,
@@ -225,6 +229,7 @@ export function createInspector(
       part.npTex,
       part.socket,
       part.fit.role,
+      fitTargetsSig,
       part.selfWatering,
       part.dentroLiso,
       Boolean(part.heightmapData),

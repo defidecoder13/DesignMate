@@ -163,13 +163,13 @@ function extractSegments(
       }
 
       if (extrude && prevPt !== null) {
-        // Print-space Z-up -> Three.js Y-up: (x_print, y_print, z_print) -> (x_print, z_print, y_print)
+        // Print-space Z-up -> Three.js Y-up (-90° X rotation): (x_print, y_print, z_print) -> (x_print, z_print, -y_print)
         const ax = prevPt.x;
         const ay = prevPt.z;
-        const az = prevPt.y;
+        const az = -prevPt.y;
         const bx = curr.x;
         const by = curr.z;
-        const bz = curr.y;
+        const bz = -curr.y;
 
         const dx = bx - ax;
         const dy = by - ay;

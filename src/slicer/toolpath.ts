@@ -187,7 +187,7 @@ const SLICE_BINS = 128;
 
 /**
  * Spatial-binned triangle mesh slicer converting Three.js Y-up geometry
- * into print-space Z-up coordinates (`x_print = x_three`, `y_print = z_three`, `z_print = y_three`).
+ * into print-space Z-up coordinates (`x_print = x_three`, `y_print = -z_three`, `z_print = y_three`).
  */
 export class MeshSliceIndex {
   readonly heightMm: number;
@@ -236,15 +236,15 @@ export class MeshSliceIndex {
       const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
       const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
 
-      // Print-space Z-up mapping: (x_three, y_three, z_three) -> (x_three, z_three, y_three)
+      // Print-space Z-up mapping (+90° X rotation, det = +1): (x_three, y_three, z_three) -> (x_three, -z_three, y_three)
       const ax = posAttr.getX(i0);
-      const ay = posAttr.getZ(i0);
+      const ay = -posAttr.getZ(i0);
       const az = posAttr.getY(i0) + zOffset;
       const bx = posAttr.getX(i1);
-      const by = posAttr.getZ(i1);
+      const by = -posAttr.getZ(i1);
       const bz = posAttr.getY(i1) + zOffset;
       const cx = posAttr.getX(i2);
-      const cy = posAttr.getZ(i2);
+      const cy = -posAttr.getZ(i2);
       const cz = posAttr.getY(i2) + zOffset;
 
       const tMinZ = Math.min(az, bz, cz);
@@ -2118,11 +2118,9 @@ function trySliceSpiral(
           e = (segLen * wallWidth * turnLayerH * np.flowScale) / FILAMENT_AREA_MM2;
         }
       } else {
-        // First point of spiral: if continuous from start, seed initial micro-step E or travel
-        const seedLen = 0.05;
-        if (extrude) {
-          e = (seedLen * wallWidth * turnLayerH * np.flowScale) / FILAMENT_AREA_MM2;
-        }
+        // First point of spiral when solidFloorLayers === 0: travel to start position without stationary extrusion
+        extrude = false;
+        e = 0;
       }
 
       turnPts.push({

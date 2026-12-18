@@ -1012,6 +1012,9 @@ export function createStudioStore(initialProject?: ProjectState): StudioStore {
     reloadPrefs() {
       prefs = getPrefs();
       setLang(prefs.lang);
+      if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.setAttribute("data-theme", prefs.theme);
+      }
       emit("prefs", false, false);
     },
 

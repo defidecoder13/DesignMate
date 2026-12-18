@@ -668,6 +668,33 @@ describe("surface reliefs, fillets, open diamonds, heightmaps, and dentroLiso", 
     });
     // Negative heightScale clamps hmDisp to 0 under dentroLiso in both functions
     expect(computeEffectiveWallMm(negHeightmap)).toBeCloseTo(2.0, 4);
+
+    // NaN textureFrom/textureTo default cleanly to [0, 1] without producing NaN vertices
+    const nanEnvPart = createDefaultPart({
+      presetId: "cilindro",
+      height: 60,
+      maxDiameter: 50,
+      printTex: "ribbed",
+      fluteDepth: 3.0,
+      textureFrom: Number.NaN,
+      textureTo: Number.NaN,
+    });
+    const smoothRef = createDefaultPart({
+      presetId: "cilindro",
+      height: 60,
+      maxDiameter: 50,
+      printTex: "none",
+    });
+    const builtNanEnv = buildPieceGeometry(nanEnvPart);
+    const builtSmoothRef = buildPieceGeometry(smoothRef);
+    getGeometryBounds(builtNanEnv.geometry);
+    expect(builtNanEnv.isClosedManifold).toBe(true);
+    expect(
+      maxVertexDelta(
+        vertexDistanceSignature(builtNanEnv.geometry),
+        vertexDistanceSignature(builtSmoothRef.geometry)
+      )
+    ).toBeGreaterThan(0.5);
   });
 });
 

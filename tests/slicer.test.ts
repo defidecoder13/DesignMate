@@ -162,6 +162,9 @@ describe("spiral vase & nozzle-path effects (npTex) + Double Wavy Wall", () => {
     const allPts = slice.layers.flatMap((l) => l.points);
     expect(allPts.length).toBeGreaterThan(500);
     expect(allPts[0].z).toBeCloseTo(cfg.layerH, 2);
+    expect(allPts[0].extrude).toBe(false);
+    expect(allPts[0].kind).toBe("travel");
+    expect(allPts[0].e).toBe(0);
     expect(allPts[allPts.length - 1].z).toBeCloseTo(part.height, 1);
 
     for (let i = 1; i < allPts.length; i++) {

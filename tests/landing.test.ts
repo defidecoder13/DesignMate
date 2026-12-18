@@ -352,8 +352,9 @@ describe("DesignMate Landing Page (/)", () => {
     clearTrigger!.click();
     expect(clearConfirm!.hidden).toBe(false);
     clearConfirm!.click();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(localStorage.getItem("designmate.testKey")).toBeNull();
+    await vi.waitFor(() => {
+      expect(localStorage.getItem("designmate.testKey")).toBeNull();
+    });
   });
 
   it("keeps sessionStorage microHandoff pure until the clicked widget's Studio link is activated", async () => {
