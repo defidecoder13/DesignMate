@@ -102,7 +102,7 @@ if (uDmLayerOn > 0.5) {
 }
 
 /**
- * Create a physically-based Three.js material matching ColiWorks Studio's 4 surface finishes
+ * Create a physically-based Three.js material for DesignMate Studio's 4 surface finishes
  * (`ceramica`, `matte`, `latao`, `vidro`, plus legacy aliases), enhanced with anti-aliased
  * 3D-printed filament layer lines and interior cavity depth.
  */

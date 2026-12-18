@@ -31,6 +31,10 @@ function p(
   options: {
     defaultWallMm?: number;
     defaultSmoothing?: number;
+    defaultTwist?: number;
+    defaultPrintTex?: ProfilePreset["defaultPrintTex"];
+    defaultFluteCount?: number;
+    defaultFluteDepth?: number;
     recommendedSection?: ProfilePreset["recommendedSection"];
     recommendedSectionParams?: ProfilePreset["recommendedSectionParams"];
   } = {}
@@ -46,6 +50,10 @@ function p(
     defaultDiameter,
     defaultWallMm: options.defaultWallMm ?? 2.0,
     defaultSmoothing: options.defaultSmoothing ?? 0.85,
+    defaultTwist: options.defaultTwist,
+    defaultPrintTex: options.defaultPrintTex,
+    defaultFluteCount: options.defaultFluteCount,
+    defaultFluteDepth: options.defaultFluteDepth,
     families,
     recommendedSection: options.recommendedSection,
     recommendedSectionParams: options.recommendedSectionParams,
@@ -175,13 +183,13 @@ const RAW_PRESETS: ProfilePreset[] = [
   p("tamborConico", "Tapered drum", [[0,1],[1,0.78]], 140, 200, ["pendente"], ["pendente","tamborconico"]),
   p("tamborGargalo", "Necked drum", [[0,0.86],[0.08,0.96],[0.3,1],[0.55,0.97],[0.66,0.82],[0.72,0.5],[0.75,0.45],[1,0.45]], 189, 200, ["pendente"], ["pendente","tamborgargalo"]),
   p("gotaPescoco", "Necked drop", [[0,0.74],[0.06,0.88],[0.18,0.98],[0.32,1],[0.5,0.9],[0.68,0.68],[0.85,0.45],[1,0.3]], 211, 200, ["pendente"], ["pendente","gotapescoco"]),
-  p("chFita", "Ribbon spiral", [[0,1],[1,1]], 980, 190, ["chao"], ["chao","chfita"], {"recommendedSection":"wave","recommendedSectionParams":{"sides":2,"amp":0.45}}),
-  p("chTorcida", "Twisted column", [[0,0.8],[0.17,0.96],[0.33,0.8],[0.5,1],[0.67,0.8],[0.83,0.94],[1,0.76]], 980, 270, ["chao"], ["chao","chtorcida"], {"recommendedSection":"star","recommendedSectionParams":{"sides":3,"amp":0.32}}),
-  p("chContas", "Beaded cylinder", [[0,1],[1,1]], 980, 200, ["chao"], ["chao","chcontas"]),
+  p("chFita", "Ribbon spiral", [[0,1],[1,1]], 980, 190, ["chao"], ["chao","chfita"], {"defaultTwist":540,"defaultPrintTex":"rings","defaultFluteCount":140,"defaultFluteDepth":1.2,"recommendedSection":"wave","recommendedSectionParams":{"sides":2,"amp":0.45}}),
+  p("chTorcida", "Twisted column", [[0,0.8],[0.17,0.96],[0.33,0.8],[0.5,1],[0.67,0.8],[0.83,0.94],[1,0.76]], 980, 270, ["chao"], ["chao","chtorcida"], {"defaultTwist":200,"recommendedSection":"star","recommendedSectionParams":{"sides":3,"amp":0.32}}),
+  p("chContas", "Beaded cylinder", [[0,1],[1,1]], 980, 200, ["chao"], ["chao","chcontas"], {"defaultPrintTex":"balls","defaultFluteCount":22,"defaultFluteDepth":6}),
   p("chCanelados", "Stacked fluted", [[0,0.92],[0.0367,1],[0.14,1],[0.1667,0.92],[0.2033,1],[0.3067,1],[0.3333,0.92],[0.37,1],[0.4733,1],[0.5,0.92],[0.5367,1],[0.64,1],[0.6667,0.92],[0.7033,1],[0.8067,1],[0.8333,0.92],[0.87,1],[0.9733,1],[1,0.92]], 980, 280, ["chao"], ["chao","chcanelados"], {"defaultSmoothing":0,"recommendedSection":"canelado","recommendedSectionParams":{"sides":28,"amp":0.05}}),
   p("chPagode", "Bell pagoda", [[0,0.5],[0.08,1],[0.12,0.86],[0.17,0.62],[0.2,0.5],[0.28,1],[0.32,0.86],[0.37,0.62],[0.4,0.5],[0.48,1],[0.52,0.86],[0.57,0.62],[0.6,0.5],[0.68,1],[0.72,0.86],[0.77,0.62],[0.8,0.5],[0.88,1],[0.92,0.86],[0.97,0.62],[1,0.5]], 980, 300, ["chao"], ["chao","chpagode"], {"defaultSmoothing":0}),
   p("chGomos", "Lobes between rings", [[0,1],[0.1667,1],[0.25,0.78],[0.3333,1],[0.4167,0.78],[0.5,1],[0.5833,0.78],[0.6667,1],[0.75,0.78],[0.8333,1],[0.9167,0.78],[1,1]], 980, 300, ["chao"], ["chao","chgomos"], {"defaultSmoothing":0}),
-  p("chDrapeado", "Draped", [[0,0.78],[0.12,0.86],[0.3,0.93],[0.45,0.86],[0.65,0.97],[0.85,0.92],[1,0.95]], 980, 300, ["chao"], ["chao","chdrapeado"]),
+  p("chDrapeado", "Draped", [[0,0.78],[0.12,0.86],[0.3,0.93],[0.45,0.86],[0.65,0.97],[0.85,0.92],[1,0.95]], 980, 300, ["chao"], ["chao","chdrapeado"], {"defaultTwist":150,"defaultPrintTex":"organic"}),
   p("chPilulas", "Stacked pills", [[0,0.83],[0.025,0.97],[0.05,1],[0.2,1],[0.225,0.97],[0.25,0.83],[0.275,0.97],[0.3,1],[0.45,1],[0.475,0.97],[0.5,0.83],[0.525,0.97],[0.55,1],[0.7,1],[0.725,0.97],[0.75,0.83],[0.775,0.97],[0.8,1],[0.95,1],[0.975,0.97],[1,0.83]], 980, 300, ["chao"], ["chao","chpilulas"], {"defaultSmoothing":0}),
   p("chTotem", "Pleated totem", [[0,1],[0.06,0.64],[0.14,0.55],[0.24,0.8],[0.34,0.6],[0.47,0.92],[0.6,0.62],[0.7,0.82],[0.8,0.58],[0.9,0.72],[1,0.5]], 980, 250, ["chao"], ["chao","chtotem"], {"recommendedSection":"canelado","recommendedSectionParams":{"sides":30,"amp":0.1}}),
 ];
@@ -191,7 +199,7 @@ export const STARTER_PROFILES: Record<string, ProfilePreset> = Object.fromEntrie
 );
 
 /**
- * Exact ColiWorks starter lists per (family / role), mirroring ColiWorks Q(family, role).
+ * Starter profile lists per (family / role).
  */
 export const ROLE_PROFILE_LISTS = {
   "vaso": [
@@ -519,7 +527,7 @@ export function createDefaultPart(
     drawnPoly: overrides.drawnPoly
       ? overrides.drawnPoly.map(([x, y]) => [x, y] as [number, number])
       : undefined,
-    twist: overrides.twist ?? 0,
+    twist: overrides.twist ?? preset.defaultTwist ?? 0,
     twistForma: overrides.twistForma ?? "linear",
     taper: overrides.taper ?? 0,
     tiltWall: overrides.tiltWall ?? 0,
@@ -531,9 +539,12 @@ export function createDefaultPart(
         }
       : undefined,
 
-    printTex: overrides.printTex ?? "none",
-    fluteCount: overrides.fluteCount ?? 24,
-    fluteDepth: overrides.fluteDepth ?? 2.5,
+    printTex: overrides.printTex ?? preset.defaultPrintTex ?? "none",
+    fluteCount: overrides.fluteCount ?? preset.defaultFluteCount ?? 24,
+    fluteDepth: overrides.fluteDepth ?? preset.defaultFluteDepth ?? 2.5,
+    aroPerfil: overrides.aroPerfil ?? "onda",
+    aroRitmo: overrides.aroRitmo ?? "igual",
+    aroCount: overrides.aroCount ?? 12,
     fluteDir: overrides.fluteDir ?? "vertical",
     texThreshold: overrides.texThreshold ?? 0.5,
     texDetail: overrides.texDetail ?? 1.0,
@@ -566,6 +577,15 @@ export function createDefaultPart(
     npShape: overrides.npShape ?? 0.5,
     npFlowMod: overrides.npFlowMod ?? 1.0,
     npFlowSolda: overrides.npFlowSolda ?? 1.25,
+    csFlowComp: overrides.csFlowComp ?? 0.5,
+    laceSpeed: overrides.laceSpeed ?? 0.55,
+    laceCrest: overrides.laceCrest ?? 0.85,
+    laceShift: overrides.laceShift ?? 0.5,
+    laceOverhang: overrides.laceOverhang ?? 0.5,
+    laceFootShift: overrides.laceFootShift ?? 0,
+    laceAdapt: overrides.laceAdapt ?? 0.5,
+    laceCorner: overrides.laceCorner ?? 0.35,
+    laceFade: overrides.laceFade ?? true,
 
     socket:
       overrides.socket ??

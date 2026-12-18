@@ -733,12 +733,35 @@ describe("DesignMate Studio Views & Modals (Task 12)", () => {
     expect(app.store.workspaceMode).toBe("gcode");
     expect(app.store.slicingPreview).toBe(true);
     expect(root.querySelectorAll("[data-np-chip]").length).toBe(16);
+    expect(root.querySelectorAll("[data-np-chip] .dm-chip-svg").length).toBe(16);
+    expect(root.querySelector('[data-slicer="corrugaThick"]')).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-wall-mode="corrugada"]')!.click();
+    expect(root.querySelector('[data-slicer="corrugaThick"]')).not.toBeNull();
+    expect(root.querySelector('[data-slicer="corrugaRibs"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-np-chip="tricot"]')!.click();
+    expect(root.querySelector('[data-bind="laceSpeed"]')).not.toBeNull();
+    expect(root.querySelector('[data-bind="laceCorner"]')).not.toBeNull();
+
     root.querySelector<HTMLButtonElement>('[data-mode-btn="studio"]')!.click();
     expect(app.store.workspaceMode).toBe("studio");
     expect(app.store.slicingPreview).toBe(false);
 
-    // Open Presets modal from Slicer inspector tab
+    // Check Relief -> Rings sub-controls (profile & rhythm chips + icons)
+    root.querySelector<HTMLButtonElement>('[data-inspector-tab="relief"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-relief-fam="aneis"]')!.click();
+    expect(root.querySelectorAll("[data-aro-perfil]").length).toBe(4);
+    expect(root.querySelectorAll("[data-aro-ritmo]").length).toBe(3);
+    root.querySelector<HTMLButtonElement>('[data-aro-perfil="degrau"]')!.click();
+    expect(app.store.getActivePart().aroPerfil).toBe("degrau");
+    root.querySelector<HTMLButtonElement>('[data-aro-ritmo="alternado"]')!.click();
+    expect(app.store.getActivePart().aroRitmo).toBe("alternado");
+
+    // Check Slicer Print Recipes + Open Presets modal from Slicer inspector tab
     root.querySelector<HTMLButtonElement>('[data-inspector-tab="slicer"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-slicer-recipe="fast_spiral_08"]')!.click();
+    expect(app.store.project.slicer.recipeId).toBe("fast_spiral_08");
+    expect(app.store.project.slicer.nozzleMm).toBe(0.8);
+    expect(app.store.project.slicer.vaseMode).toBe("spiral");
     root.querySelector<HTMLButtonElement>('[data-action="open-presets"]')!.click();
     expect(app.getSlot("modal")?.querySelector("[data-preset-clearance]")).not.toBeNull();
 

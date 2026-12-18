@@ -276,7 +276,7 @@ export function createViewport(
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: false,
-        preserveDrawingBuffer: false,
+        preserveDrawingBuffer: true,
         powerPreference: "high-performance",
       });
       renderer.localClippingEnabled = true;

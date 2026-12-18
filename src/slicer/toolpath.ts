@@ -1536,16 +1536,27 @@ function evalNozzleEffect(
     }
 
     case "tricot": {
-      const cellIdx = Math.floor(zBase / Math.max(layerH, npVCell * 0.5));
-      const phase = (cellIdx % 2 === 0 ? 0 : Math.PI) * (npOffset > 0.1 ? 1 : 0) + turnIdx * Math.PI * (npOffset === 0.5 ? 1 : 0);
-      const layerAltPhase = (turnIdx % 2) * TWO_PI * npOffset;
-      const totalPhase = freq * TWO_PI * uDrifted + (npOffset > 0 ? layerAltPhase : phase);
+      const footZ = Math.max(0, Number.isFinite(part.laceFootShift) ? part.laceFootShift! : 0);
+      if (zBase < footZ) {
+        return { dr: 0, dz: 0, flowScale: 1, extrude: true };
+      }
+      const laceShift = clamp(Number.isFinite(part.laceShift) ? part.laceShift! : 0.5, 0, 1);
+      const laceCrest = clamp(Number.isFinite(part.laceCrest) ? part.laceCrest! : 0.85, 0, 1.5);
+      const laceCorner = clamp(Number.isFinite(part.laceCorner) ? part.laceCorner! : 0.35, 0, 1);
+      const cellIdx = Math.floor((zBase - footZ) / Math.max(layerH, npVCell * 0.5));
+      const shiftFactor = laceShift !== 0.5 ? laceShift : npOffset;
+      const phase =
+        (cellIdx % 2 === 0 ? 0 : Math.PI) * (shiftFactor > 0.1 ? 1 : 0) +
+        turnIdx * Math.PI * (shiftFactor === 0.5 ? 1 : 0);
+      const layerAltPhase = (turnIdx % 2) * TWO_PI * shiftFactor;
+      const totalPhase = freq * TWO_PI * uDrifted + (shiftFactor > 0 ? layerAltPhase : phase);
 
       const uFrac = (((totalPhase / TWO_PI) % 1) + 1) % 1;
       const uShift = (uFrac + 0.25) % 1;
       const tri = 1 - 4 * Math.abs(uShift - 0.5);
       const sinW = Math.sin(totalPhase);
-      const wave = (1 - npShape) * tri + npShape * sinW;
+      const cornerBlend = clamp(npShape * (1 - laceCorner * 0.35), 0, 1);
+      const wave = (1 - cornerBlend) * tri + cornerBlend * sinW;
 
       const dr = safeEnv * npDepth * wave;
       const absWave = Math.abs(wave);
@@ -1555,7 +1566,7 @@ function evalNozzleEffect(
       if (junctionWeight > 0) {
         flowScale = 1 + (npFlowSolda - 1) * junctionWeight;
       } else if (tipWeight > 0) {
-        flowScale = 1 + (npFlowMod - 1) * tipWeight;
+        flowScale = 1 + (npFlowMod * (0.7 + 0.35 * laceCrest) - 1) * tipWeight;
       }
       return { dr, dz: 0, flowScale, extrude: true };
     }
@@ -2062,7 +2073,10 @@ function trySliceSpiral(
     };
   }
   const approxPerim = computePerimeterLength(fromClosedClipRing(firstLoopRaw));
-  const corrugCycles = Math.max(12, Math.round(approxPerim / 8));
+  const corrugCycles =
+    cfg.corrugaRibs && cfg.corrugaRibs > 0
+      ? clamp(Math.round(cfg.corrugaRibs), 8, 80)
+      : Math.max(12, Math.round(approxPerim / 8));
   const npFreq = Math.max(4, Math.round(Number.isFinite(part.npFreq) ? part.npFreq : 18));
   const samplesPerTurn = clamp(
     Math.max(
@@ -2088,8 +2102,12 @@ function trySliceSpiral(
   }
 
   const effWall = computeEffectiveWallMm(part);
+  const targetCorrugaMm =
+    cfg.corrugaThick && cfg.corrugaThick > 0
+      ? cfg.corrugaThick
+      : Math.max(wallWidth * 2.2, effWall);
   const corrugAmp = clamp(
-    Math.max(wallWidth * 0.65, (effWall - wallWidth) * 0.5),
+    Math.max(wallWidth * 0.65, (targetCorrugaMm - wallWidth) * 0.5),
     0.4,
     8.0
   );
@@ -2180,13 +2198,35 @@ function trySliceSpiral(
           ? smoothstep(0.0, 0.4, u) * turnEnv
           : 1.0;
       const np = evalNozzleEffect(part, u % 1, s, zHelix, turnLayerH, npEnv);
+      const csComp = Number.isFinite(part.csFlowComp) ? clamp(part.csFlowComp!, 0, 1) : 0.5;
+      const overhangRadScale =
+        part.npTex === "tricot" && overhangDeg > 18
+          ? clamp(
+              1 -
+                clamp((overhangDeg - 18) / 35, 0, 0.5) *
+                  (0.4 + 0.6 * clamp(part.laceOverhang ?? 0.5, 0, 1)),
+              0.45,
+              1
+            )
+          : 1;
+      const adaptFlowScale =
+        part.sectionType !== "circle" && Math.abs(csComp - 0.5) > 1e-4
+          ? clamp(
+              1 +
+                (csComp - 0.5) *
+                  clamp((overhangDeg / 45) * 0.22 + (Math.abs(np.dr) / 4) * 0.14, 0, 0.28),
+              0.75,
+              1.35
+            )
+          : 1;
+      const effectiveFlowScale = np.flowScale * adaptFlowScale;
 
-      const totalDr = drCorrugada + np.dr;
+      const totalDr = drCorrugada + np.dr * overhangRadScale;
       const x = bx + nx * totalDr;
       const y = by + ny * totalDr;
       const z = Math.max(minZFloor, zHelix + np.dz);
 
-      const segWidth = wallWidth * clamp(Math.sqrt(Math.max(0.3, np.flowScale)), 0.7, 1.85);
+      const segWidth = wallWidth * clamp(Math.sqrt(Math.max(0.3, effectiveFlowScale)), 0.7, 1.85);
       let e = 0;
       let extrude = np.extrude;
 
@@ -2197,7 +2237,7 @@ function trySliceSpiral(
           z - prevOutPt.z
         );
         if (extrude && segLen > 1e-6) {
-          e = (segLen * wallWidth * turnLayerH * np.flowScale) / FILAMENT_AREA_MM2;
+          e = (segLen * wallWidth * turnLayerH * effectiveFlowScale) / FILAMENT_AREA_MM2;
         }
       } else {
         // First point of spiral when solidFloorLayers === 0: travel to start position without stationary extrusion
@@ -2215,7 +2255,7 @@ function trySliceSpiral(
         layerH: turnLayerH,
         kind: extrude ? "spiral" : "travel",
         overhangDeg,
-        flowScale: np.flowScale,
+        flowScale: effectiveFlowScale,
         layerIndex: k,
       });
 
@@ -2459,9 +2499,17 @@ export function slicePartToToolpath(
   let volumetricCapTriggered = 0;
   let totalExtrudedMm = 0;
 
+  const laceSpeedFactor =
+    part.npTex === "tricot" && Number.isFinite(part.laceSpeed)
+      ? clamp(0.45 + part.laceSpeed! * 1.0, 0.35, 1.45)
+      : 1;
+
   for (let i = 0; i < totalPointsCount; i++) {
     const pt = allPoints[i];
-    const spd = kin.speeds[i];
+    const spd =
+      pt.kind === "spiral" && laceSpeedFactor !== 1
+        ? Math.max(5, kin.speeds[i] * laceSpeedFactor)
+        : kin.speeds[i];
     const code = kin.slowdowns[i] as SlowdownCode;
     pt.speedMmS = spd;
     pt.slowdown = code;

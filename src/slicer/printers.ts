@@ -585,5 +585,8 @@ export function createDefaultSlicerConfig(
     relativeE: overrides.relativeE ?? true,
     pauseAtZ: overrides.pauseAtZ ?? null,
     fitClearanceMm: overrides.fitClearanceMm ?? printer.fitClearanceMm,
+    corrugaThick: overrides.corrugaThick ?? 4.2,
+    corrugaRibs: overrides.corrugaRibs ?? 12,
+    recipeId: overrides.recipeId,
   };
 }

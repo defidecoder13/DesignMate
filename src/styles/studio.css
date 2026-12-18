@@ -1278,6 +1278,30 @@ body {
   justify-content: center;
 }
 
+.dm-pill-grid .dm-chip-btn.dm-chip-icon {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 6px;
+  text-align: center;
+  font-size: 0.67rem;
+  line-height: 1.15;
+}
+
+.dm-chip-svg {
+  width: 24px;
+  height: 24px;
+  opacity: 0.8;
+  flex-shrink: 0;
+  transition: opacity var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+
+.dm-chip-btn.is-active .dm-chip-svg,
+.dm-chip-btn:hover:not(:disabled) .dm-chip-svg {
+  opacity: 1;
+}
+
 .dm-preset-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

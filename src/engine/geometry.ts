@@ -186,6 +186,37 @@ function evalVoronoiField(
   return { edgeDist, cellInterior };
 }
 
+function evalRingShapeWave(
+  phase01: number,
+  profile: PieceModel["aroPerfil"] = "onda"
+): number {
+  const f = ((phase01 % 1) + 1) % 1;
+  switch (profile) {
+    case "meiacana":
+      return Math.sqrt(Math.max(0, Math.sin(f * Math.PI))) * 2 - 1;
+    case "degrau":
+      return f < 0.78 ? (f / 0.78) * 2 - 1 : (1 - (f - 0.78) / 0.22) * 2 - 1;
+    case "v":
+      return (1 - Math.abs(2 * f - 1)) * 2 - 1;
+    case "onda":
+    default:
+      return Math.sin(f * TWO_PI);
+  }
+}
+
+function remapRingRhythm(
+  t: number,
+  ritmo: PieceModel["aroRitmo"] = "igual"
+): number {
+  if (ritmo === "progressivo") {
+    return Math.pow(clamp(t, 0, 1), 1.55);
+  }
+  if (ritmo === "alternado") {
+    return clamp(t + 0.04 * Math.sin(t * Math.PI * 10), 0, 1);
+  }
+  return clamp(t, 0, 1);
+}
+
 function evalPrintTexNormalized(
   part: PieceModel,
   theta: number,
@@ -269,9 +300,13 @@ function evalPrintTexNormalized(
       break;
     }
 
-    case "rings":
-      raw = Math.sin(clamp(Math.round(count * 0.45), 2, 60) * TWO_PI * t);
+    case "rings": {
+      const ringCnt = part.aroCount ?? clamp(Math.round(count * 0.45), 2, 60);
+      const tR = remapRingRhythm(t, part.aroRitmo);
+      const ampScale = part.aroRitmo === "alternado" ? (Math.floor(ringCnt * tR) % 2 === 0 ? 1.0 : 0.45) : 1.0;
+      raw = evalRingShapeWave(ringCnt * tR, part.aroPerfil) * ampScale;
       break;
+    }
 
     case "bubbles": {
       const vF = Math.max(2, Math.round(count * 0.5 * (part.height / Math.max(20, part.maxDiameter))));
@@ -401,9 +436,10 @@ function evalPrintTexNormalized(
     }
 
     case "rings_ribs": {
-      const vF = clamp(Math.round(count * 0.45), 2, 60);
-      raw = Math.cos(phase) * 0.55 + Math.cos(vF * TWO_PI * t) * 0.55;
-      raw = clamp(raw, -1, 1);
+      const ringCnt = part.aroCount ?? clamp(Math.round(count * 0.45), 2, 60);
+      const tR = remapRingRhythm(t, part.aroRitmo);
+      const ringVal = evalRingShapeWave(ringCnt * tR, part.aroPerfil);
+      raw = clamp(Math.cos(phase) * 0.55 + ringVal * 0.55, -1, 1);
       break;
     }
 

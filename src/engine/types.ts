@@ -191,6 +191,10 @@ export interface ProfilePreset {
   families: PieceFamily[];
   recommendedSection?: SectionType;
   recommendedSectionParams?: SectionParams;
+  defaultTwist?: number;
+  defaultPrintTex?: ReliefType;
+  defaultFluteCount?: number;
+  defaultFluteDepth?: number;
   tags: string[];
 }
 
@@ -287,6 +291,10 @@ export interface PieceModel {
   heightScale: number;
   texTile: number;
   texTileV: number;
+  aroPerfil?: "onda" | "meiacana" | "degrau" | "v";
+  aroRitmo?: "igual" | "progressivo" | "alternado";
+  aroCount?: number;
+  csFlowComp?: number;
   feet: "none" | "three" | "four" | "ring" | "palito" | "cone" | "arco";
   feetHeight: number;
   feetCount?: number;
@@ -432,6 +440,8 @@ export interface SlicerConfig {
   layerMax: number;
   vaseMode: VaseMode;
   wallMode: WallMode;
+  corrugaThick?: number;
+  corrugaRibs?: number;
   wallWidthMm: number;
   perimeters: number;
   fillDensity: number;

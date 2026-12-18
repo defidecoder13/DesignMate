@@ -53,6 +53,15 @@ import {
   type InspectorTab,
   type StudioStore,
 } from "./store";
+import {
+  getNozzleEffectIconSvg,
+  getReliefIconSvg,
+  getRingProfileIconSvg,
+  getRingRhythmIconSvg,
+  getSectionIconSvg,
+  getTwistShapeIconSvg,
+  getWallModeIconSvg,
+} from "./icons";
 
 export interface InspectorCallbacks {
   onOpenExport?: () => void;
@@ -228,6 +237,116 @@ const SPIRAL_NOZZLE_EFFECTS: Array<{ id: NozzleEffectType; label: string }> = [
   { id: "swell", label: "Swell" },
   { id: "cordao", label: "Cord Bead" },
   { id: "furo", label: "Open Weave" },
+];
+
+const RING_PROFILES: Array<{ id: "onda" | "meiacana" | "degrau" | "v"; label: string }> = [
+  { id: "onda", label: "Wave" },
+  { id: "meiacana", label: "Half-round" },
+  { id: "degrau", label: "Step" },
+  { id: "v", label: "V-notch" },
+];
+
+const RING_RHYTHMS: Array<{ id: "igual" | "progressivo" | "alternado"; label: string }> = [
+  { id: "igual", label: "Even" },
+  { id: "progressivo", label: "Progressive" },
+  { id: "alternado", label: "Alternating" },
+];
+
+const TWIST_SHAPES: Array<{ id: TwistShape; label: string }> = [
+  { id: "linear", label: "Even" },
+  { id: "s", label: "S-curve" },
+  { id: "onda", label: "Back & forth" },
+];
+
+const SECTION_CHIP_OPTIONS: Array<{ id: SectionType; label: string }> = [
+  { id: "circle", label: "Round" },
+  { id: "polygon", label: "Polygon" },
+  { id: "superellipse", label: "Square" },
+  { id: "wave", label: "Petal" },
+  { id: "star", label: "Star" },
+  { id: "canelado", label: "Fluted" },
+  { id: "super", label: "Flower" },
+  { id: "engrenagem", label: "Teeth" },
+  { id: "gota", label: "Drop" },
+  { id: "drawn", label: "Custom" },
+];
+
+const SLICER_RECIPES: Array<{
+  id: string;
+  label: string;
+  apply: Partial<SlicerConfig>;
+}> = [
+  {
+    id: "standard_04",
+    label: "Standard 0.4",
+    apply: {
+      recipeId: "standard_04",
+      nozzleMm: 0.4,
+      layerH: 0.2,
+      wallWidthMm: 0.45,
+      printSpeedMmS: 60,
+      vaseMode: "normal",
+      perimeters: 2,
+      fillDensity: 15,
+      fanPercent: 100,
+    },
+  },
+  {
+    id: "fine_detail",
+    label: "Fine Detail",
+    apply: {
+      recipeId: "fine_detail",
+      nozzleMm: 0.4,
+      layerH: 0.12,
+      wallWidthMm: 0.42,
+      printSpeedMmS: 45,
+      vaseMode: "normal",
+      perimeters: 2,
+      fillDensity: 15,
+      fanPercent: 100,
+    },
+  },
+  {
+    id: "fast_spiral_08",
+    label: "Fast Spiral 0.8",
+    apply: {
+      recipeId: "fast_spiral_08",
+      nozzleMm: 0.8,
+      layerH: 0.32,
+      wallWidthMm: 0.9,
+      printSpeedMmS: 50,
+      vaseMode: "spiral",
+      fanPercent: 100,
+    },
+  },
+  {
+    id: "heavy_vase_12",
+    label: "Heavy Vase 1.2",
+    apply: {
+      recipeId: "heavy_vase_12",
+      nozzleMm: 1.2,
+      layerH: 0.48,
+      wallWidthMm: 1.35,
+      printSpeedMmS: 35,
+      vaseMode: "spiral",
+      fanPercent: 85,
+    },
+  },
+  {
+    id: "glass_petg",
+    label: "Glass PETG",
+    apply: {
+      recipeId: "glass_petg",
+      nozzleMm: 0.8,
+      layerH: 0.36,
+      wallWidthMm: 0.95,
+      printSpeedMmS: 28,
+      vaseMode: "spiral",
+      nozzleTempC: 245,
+      bedTempC: 80,
+      fanPercent: 25,
+    },
+  },
 ];
 
 const SCENE_LIGHTS: Array<{ id: SceneLightPreset; label: string; dot: string }> = [
@@ -527,7 +646,10 @@ export function createInspector(
       part.painelJuncao ?? "",
       part.painelFixa ?? "",
       part.sectionType,
+      part.twistForma ?? "linear",
       part.printTex,
+      part.aroPerfil ?? "onda",
+      part.aroRitmo ?? "igual",
       part.filete,
       part.npTex,
       part.laceFade ?? false,
@@ -543,6 +665,8 @@ export function createInspector(
       selectedReliefFamId,
       store.project.slicer.varLayer,
       store.project.slicer.vaseMode,
+      store.project.slicer.wallMode,
+      store.project.slicer.recipeId ?? "",
       (store.project.slicer.brimWidthMm ?? 0) > 0,
       store.prefs.customPrinters.length,
       store.prefs.customFilaments.length,
@@ -939,21 +1063,29 @@ export function createInspector(
             !hideCrossSection
               ? `
             <div ${outlineSubTab === "lado" ? "hidden" : ""}>
-              <label class="dm-field">
-                <span>Cross-section</span>
-                <select data-bind="sectionType">
-                  <option value="circle">Round (Circle)</option>
-                  <option value="polygon">Faceted (Polygon)</option>
-                  <option value="superellipse">Square (Rounded)</option>
-                  <option value="wave">Petal (Wave)</option>
-                  <option value="star">Star</option>
-                  <option value="canelado">Fluted</option>
-                  <option value="super">Flower</option>
-                  <option value="engrenagem">Teeth (Gear)</option>
-                  <option value="gota">Drop</option>
-                  <option value="drawn">Draw custom</option>
-                </select>
-              </label>
+              <label class="dm-field"><span>Cross-section</span></label>
+              <div class="dm-pill-grid">
+                ${SECTION_CHIP_OPTIONS.map(
+                  (sec) => `
+                  <button type="button" class="dm-chip-btn dm-chip-icon ${part.sectionType === sec.id ? "is-active" : ""}" data-section-chip="${sec.id}">
+                    ${getSectionIconSvg(sec.id)}
+                    <span>${escapeHtml(sec.label)}</span>
+                  </button>
+                `
+                ).join("")}
+              </div>
+              <select data-bind="sectionType" hidden>
+                <option value="circle">Round (Circle)</option>
+                <option value="polygon">Faceted (Polygon)</option>
+                <option value="superellipse">Square (Rounded)</option>
+                <option value="wave">Petal (Wave)</option>
+                <option value="star">Star</option>
+                <option value="canelado">Fluted</option>
+                <option value="super">Flower</option>
+                <option value="engrenagem">Teeth (Gear)</option>
+                <option value="gota">Drop</option>
+                <option value="drawn">Draw custom</option>
+              </select>
               ${renderSectionParamsHtml(part)}
               ${showFloorPlan ? `<div data-floorplan-editor-slot></div>` : ""}
             </div>
@@ -997,16 +1129,24 @@ export function createInspector(
           </label>
           <label class="dm-field">
             <span>${i18n("Twist")} <strong data-val="twist"></strong></span>
-            <input type="range" min="-360" max="360" step="5" data-bind="twist" />
+            <input type="range" min="-540" max="540" step="5" data-bind="twist" />
           </label>
-          <label class="dm-field">
-            <span>Twist shape</span>
-            <select data-bind="twistForma">
-              <option value="linear">Even</option>
-              <option value="s">S-curve</option>
-              <option value="onda">Back &amp; forth</option>
-            </select>
-          </label>
+          <label class="dm-field"><span>Twist shape</span></label>
+          <div class="dm-pill-grid">
+            ${TWIST_SHAPES.map(
+              (ts) => `
+              <button type="button" class="dm-chip-btn dm-chip-icon ${(part.twistForma ?? "linear") === ts.id ? "is-active" : ""}" data-twist-shape="${ts.id}">
+                ${getTwistShapeIconSvg(ts.id)}
+                <span>${escapeHtml(ts.label)}</span>
+              </button>
+            `
+            ).join("")}
+          </div>
+          <select data-bind="twistForma" hidden>
+            <option value="linear">Even</option>
+            <option value="s">S-curve</option>
+            <option value="onda">Back &amp; forth</option>
+          </select>
         `
             : ""
         }
@@ -1049,14 +1189,38 @@ export function createInspector(
           p.height = preset.defaultHeight;
           p.maxDiameter = preset.defaultDiameter;
           p.wallThickness = preset.defaultWallMm;
-          if (preset.recommendedSection) {
-            p.sectionType = preset.recommendedSection;
-          }
-          if (preset.recommendedSectionParams) {
-            p.sectionParams = { ...preset.recommendedSectionParams };
-          }
+          p.twist = preset.defaultTwist ?? 0;
+          p.printTex = preset.defaultPrintTex ?? "none";
+          p.fluteCount = preset.defaultFluteCount ?? 24;
+          p.fluteDepth = preset.defaultFluteDepth ?? 2.5;
+          p.sectionType = preset.recommendedSection ?? "circle";
+          p.sectionParams = preset.recommendedSectionParams
+            ? { ...preset.recommendedSectionParams }
+            : {};
         });
         callbacks.onFitView?.();
+      });
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-section-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sec = btn.dataset.sectionChip as SectionType;
+        store.updateActivePart((p) => {
+          p.sectionType = sec;
+          if (sec === "drawn" && (!p.drawnPoly || p.drawnPoly.length < 3)) {
+            p.drawnPoly = [
+              [0.82, 0],
+              [0, 0.82],
+              [-0.82, 0],
+              [0, -0.82],
+            ];
+          }
+        });
+      });
+    });
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-twist-shape]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateActivePart({ twistForma: btn.dataset.twistShape as TwistShape });
       });
     });
 
@@ -1559,8 +1723,9 @@ export function createInspector(
         <div class="dm-pill-grid">
           ${RELIEF_FAMILIES.map(
             (fam) => `
-            <button type="button" class="dm-chip-btn ${activeFam.id === fam.id ? "is-active" : ""}" data-relief-fam="${fam.id}">
-              ${escapeHtml(i18n(fam.label))}
+            <button type="button" class="dm-chip-btn dm-chip-icon ${activeFam.id === fam.id ? "is-active" : ""}" data-relief-fam="${fam.id}">
+              ${getReliefIconSvg(fam.id)}
+              <span>${escapeHtml(i18n(fam.label))}</span>
             </button>
           `
           ).join("")}
@@ -1574,8 +1739,9 @@ export function createInspector(
             ${activeFam.variants
               .map(
                 (v) => `
-              <button type="button" class="dm-chip-btn ${part.printTex === v.id ? "is-active" : ""}" data-relief-id="${v.id}">
-                ${escapeHtml(i18n(v.label))}
+              <button type="button" class="dm-chip-btn dm-chip-icon ${part.printTex === v.id ? "is-active" : ""}" data-relief-id="${v.id}">
+                ${getReliefIconSvg(v.id)}
+                <span>${escapeHtml(i18n(v.label))}</span>
               </button>
             `
               )
@@ -1588,6 +1754,35 @@ export function createInspector(
         ${
           part.printTex !== "none"
             ? `
+          ${
+            part.printTex === "rings" || part.printTex === "rings_ribs" || part.printTex === "wave_rings"
+              ? `
+            <label class="dm-field dm-mt-2"><span>Ring profile</span></label>
+            <div class="dm-pill-grid">
+              ${RING_PROFILES.map(
+                (rp) => `
+                <button type="button" class="dm-chip-btn dm-chip-icon ${(part.aroPerfil ?? "onda") === rp.id ? "is-active" : ""}" data-aro-perfil="${rp.id}">
+                  ${getRingProfileIconSvg(rp.id)}
+                  <span>${escapeHtml(rp.label)}</span>
+                </button>
+              `
+              ).join("")}
+            </div>
+            <label class="dm-field dm-mt-2"><span>Ring rhythm</span></label>
+            <div class="dm-pill-grid">
+              ${RING_RHYTHMS.map(
+                (rr) => `
+                <button type="button" class="dm-chip-btn dm-chip-icon ${(part.aroRitmo ?? "igual") === rr.id ? "is-active" : ""}" data-aro-ritmo="${rr.id}">
+                  ${getRingRhythmIconSvg(rr.id)}
+                  <span>${escapeHtml(rr.label)}</span>
+                </button>
+              `
+              ).join("")}
+            </div>
+            <label class="dm-field dm-mt-2"><span>Rings (height) <strong data-val="aroCount"></strong></span><input type="range" min="2" max="48" step="1" data-bind="aroCount" /></label>
+          `
+              : ""
+          }
           <label class="dm-field dm-mt-2"><span>${i18n("Count")} <strong data-val="fluteCount"></strong></span><input type="range" min="4" max="150" step="1" data-bind="fluteCount" /></label>
           <label class="dm-field"><span>${i18n("Depth")} <strong data-val="fluteDepth"></strong></span><input type="range" min="0.2" max="12" step="0.2" data-bind="fluteDepth" /></label>
           <label class="dm-field"><span>${i18n("Direction")}</span>
@@ -1689,6 +1884,24 @@ export function createInspector(
         });
       });
     });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-aro-perfil]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateActivePart({
+          aroPerfil: btn.dataset.aroPerfil as "onda" | "meiacana" | "degrau" | "v",
+        });
+      });
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-aro-ritmo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updateActivePart({
+          aroRitmo: btn.dataset.aroRitmo as "igual" | "progressivo" | "alternado",
+        });
+      });
+    });
+
+    bindRange("aroCount", (p) => p.aroCount ?? 12, (v) => String(Math.round(v)), (p, v) => { p.aroCount = Math.round(v); });
 
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-painel-img]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2217,7 +2430,10 @@ export function createInspector(
         <div class="dm-pill-grid">
           ${MESH_NOZZLE_EFFECTS.map(
             (n) => `
-            <button type="button" class="dm-chip-btn ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">${escapeHtml(n.label)}</button>
+            <button type="button" class="dm-chip-btn dm-chip-icon ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">
+              ${getNozzleEffectIconSvg(n.id)}
+              <span>${escapeHtml(n.label)}</span>
+            </button>
           `
           ).join("")}
         </div>
@@ -2225,7 +2441,10 @@ export function createInspector(
         <div class="dm-pill-grid">
           ${SPIRAL_NOZZLE_EFFECTS.map(
             (n) => `
-            <button type="button" class="dm-chip-btn ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">${escapeHtml(n.label)}</button>
+            <button type="button" class="dm-chip-btn dm-chip-icon ${part.npTex === n.id ? "is-active" : ""}" data-np-chip="${n.id}">
+              ${getNozzleEffectIconSvg(n.id)}
+              <span>${escapeHtml(n.label)}</span>
+            </button>
           `
           ).join("")}
         </div>
@@ -2255,6 +2474,26 @@ export function createInspector(
             <label class="dm-field"><span>Weld boost <strong data-val="npFlowSolda"></strong></span><input type="range" min="0.8" max="2.0" step="0.05" data-bind="npFlowSolda" /></label>
           </div>
           <label class="dm-inline-check"><input type="checkbox" data-bind="laceFade" /><span>Taper effect near base &amp; rim</span></label>
+          ${
+            SPIRAL_NOZZLE_EFFECTS.some((s) => s.id === part.npTex)
+              ? `
+            <div class="dm-card-subhead dm-mt-2"><span>Lace Printing &amp; Kinematics</span></div>
+            <div class="dm-two-col">
+              <label class="dm-field"><span>Print speed <strong data-val="laceSpeed"></strong></span><input type="range" min="0.1" max="1" step="0.05" data-bind="laceSpeed" /></label>
+              <label class="dm-field"><span>Crest speed <strong data-val="laceCrest"></strong></span><input type="range" min="0.3" max="1.2" step="0.05" data-bind="laceCrest" /></label>
+            </div>
+            <div class="dm-two-col">
+              <label class="dm-field"><span>Layer shift <strong data-val="laceShift"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="laceShift" /></label>
+              <label class="dm-field"><span>Overhang limit <strong data-val="laceOverhang"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="laceOverhang" /></label>
+            </div>
+            <div class="dm-two-col">
+              <label class="dm-field"><span>Foot offset <strong data-val="laceFootShift"></strong></span><input type="range" min="0" max="15" step="0.5" data-bind="laceFootShift" /></label>
+              <label class="dm-field"><span>Adapt <strong data-val="laceAdapt"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="laceAdapt" /></label>
+            </div>
+            <label class="dm-field"><span>Corner crispness <strong data-val="laceCorner"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="laceCorner" /></label>
+          `
+              : ""
+          }
         </section>
       `
           : ""
@@ -2269,6 +2508,7 @@ export function createInspector(
         <label class="dm-field dm-mt-2"><span>${i18n("Layer height")} <strong data-slicer-val="layerH"></strong></span><input type="range" min="0.08" max="0.6" step="0.02" data-slicer="layerH" /></label>
         <label class="dm-field"><span>Wall width <strong data-slicer-val="wallWidthMm"></strong></span><input type="range" min="0.3" max="1.8" step="0.05" data-slicer="wallWidthMm" /></label>
         <label class="dm-field"><span>Print speed <strong data-slicer-val="printSpeedMmS"></strong></span><input type="range" min="20" max="350" step="5" data-slicer="printSpeedMmS" /></label>
+        <label class="dm-field"><span>Corner flow comp <strong data-val="csFlowComp"></strong></span><input type="range" min="0" max="1" step="0.05" data-bind="csFlowComp" /></label>
         <div class="dm-check-row">
           <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="varLayer" ${slicer.varLayer ? "checked" : ""} /><span>Adaptive height</span></label>
           <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="boldLayers" ${slicer.boldLayers ? "checked" : ""} /><span>Bold layers</span></label>
@@ -2278,9 +2518,25 @@ export function createInspector(
       <section class="dm-card">
         <div class="dm-card-head"><h3>Strength</h3></div>
         <div class="dm-pill-grid">
-          <button type="button" class="dm-chip-btn ${slicer.wallMode === "standard" ? "is-active" : ""}" data-wall-mode="standard">Standard wall</button>
-          <button type="button" class="dm-chip-btn ${slicer.wallMode === "corrugada" ? "is-active" : ""}" data-wall-mode="corrugada">Double wavy</button>
+          <button type="button" class="dm-chip-btn dm-chip-icon ${slicer.wallMode === "standard" ? "is-active" : ""}" data-wall-mode="standard">
+            ${getWallModeIconSvg("standard")}
+            <span>Standard wall</span>
+          </button>
+          <button type="button" class="dm-chip-btn dm-chip-icon ${slicer.wallMode === "corrugada" ? "is-active" : ""}" data-wall-mode="corrugada">
+            ${getWallModeIconSvg("corrugada")}
+            <span>Double wavy</span>
+          </button>
         </div>
+        ${
+          slicer.wallMode === "corrugada"
+            ? `
+          <div class="dm-two-col dm-mt-2">
+            <label class="dm-field"><span>Wall thickness <strong data-slicer-val="corrugaThick"></strong></span><input type="range" min="1.2" max="10" step="0.2" data-slicer="corrugaThick" /></label>
+            <label class="dm-field"><span>Ribs <strong data-slicer-val="corrugaRibs"></strong></span><input type="range" min="4" max="36" step="1" data-slicer="corrugaRibs" /></label>
+          </div>
+        `
+            : ""
+        }
         <label class="dm-field dm-mt-2"><span>Floor layers <strong data-slicer-val="floorLayers"></strong></span><input type="range" min="1" max="8" step="1" data-slicer="floorLayers" /></label>
         ${
           slicer.vaseMode === "normal" || !spiralCheck.allowed
@@ -2356,10 +2612,20 @@ export function createInspector(
     bindRange("npFlowMod", (p) => p.npFlowMod, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowMod = v; });
     bindRange("npFlowSolda", (p) => p.npFlowSolda, (v) => `${v.toFixed(2)}×`, (p, v) => { p.npFlowSolda = v; });
     bindCheckbox("laceFade", (p) => Boolean(p.laceFade), (p, c) => { p.laceFade = c; });
+    bindRange("laceSpeed", (p) => p.laceSpeed ?? 0.55, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.laceSpeed = v; });
+    bindRange("laceCrest", (p) => p.laceCrest ?? 0.85, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.laceCrest = v; });
+    bindRange("laceShift", (p) => p.laceShift ?? 0.5, (v) => v.toFixed(2), (p, v) => { p.laceShift = v; });
+    bindRange("laceOverhang", (p) => p.laceOverhang ?? 0.5, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.laceOverhang = v; });
+    bindRange("laceFootShift", (p) => p.laceFootShift ?? 0, (v) => `${v.toFixed(1)} mm`, (p, v) => { p.laceFootShift = v; });
+    bindRange("laceAdapt", (p) => p.laceAdapt ?? 0.5, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.laceAdapt = v; });
+    bindRange("laceCorner", (p) => p.laceCorner ?? 0.35, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.laceCorner = v; });
+    bindRange("csFlowComp", (p) => p.csFlowComp ?? 0.5, (v) => `${Math.round(v * 100)}%`, (p, v) => { p.csFlowComp = v; });
 
     bindSlicerRange("layerH", () => store.project.slicer.layerH, (v) => `${v.toFixed(2)} mm`, () => {});
     bindSlicerRange("wallWidthMm", () => store.project.slicer.wallWidthMm, (v) => `${v.toFixed(2)} mm`, () => {});
     bindSlicerRange("printSpeedMmS", () => store.project.slicer.printSpeedMmS, (v) => `${Math.round(v)} mm/s`, () => {});
+    bindSlicerRange("corrugaThick", () => store.project.slicer.corrugaThick ?? 4.2, (v) => `${v.toFixed(1)} mm`, () => {});
+    bindSlicerRange("corrugaRibs", () => store.project.slicer.corrugaRibs ?? 12, (v) => String(Math.round(v)), () => {});
     bindSlicerRange("floorLayers", () => store.project.slicer.floorLayers, (v) => String(Math.round(v)), () => {});
     bindSlicerRange("perimeters", () => store.project.slicer.perimeters, (v) => String(Math.round(v)), () => {});
     bindSlicerRange("fillDensity", () => store.project.slicer.fillDensity, (v) => `${Math.round(v)}%`, () => {});
@@ -2390,6 +2656,21 @@ export function createInspector(
           <button type="button" class="dm-link-btn" data-action="suggest-ideal">Suggest ideal for this piece</button>
         </div>
         ${verdict.reasons.length > 0 ? `<p class="dm-verdict-reason">${escapeHtml(verdict.reasons[0].text)}</p>` : ""}
+      </section>
+
+      <section class="dm-card">
+        <div class="dm-card-head">
+          <h3>Print Recipes</h3>
+        </div>
+        <div class="dm-pill-grid">
+          ${SLICER_RECIPES.map(
+            (rc) => `
+            <button type="button" class="dm-chip-btn ${slicer.recipeId === rc.id ? "is-active" : ""}" data-slicer-recipe="${rc.id}">
+              ${escapeHtml(rc.label)}
+            </button>
+          `
+          ).join("")}
+        </div>
       </section>
 
       <section class="dm-card">
@@ -2518,6 +2799,20 @@ export function createInspector(
         </div>
       </section>
     `;
+
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-slicer-recipe]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const recipe = SLICER_RECIPES.find((r) => r.id === btn.dataset.slicerRecipe);
+        if (!recipe) return;
+        const curSlicer = store.project.slicer;
+        const fl = resolveFilamentConfig(curSlicer.filamentId, store.prefs.customFilaments);
+        const nz = recipe.apply.nozzleMm ?? curSlicer.nozzleMm;
+        store.updateSlicer({
+          ...recipe.apply,
+          maxVolumetricFlow: getVolumetricCap(curSlicer.printerId, nz, fl.material, store.prefs.customPrinters),
+        });
+      });
+    });
 
     const printerSel = bodyEl.querySelector<HTMLSelectElement>('[data-slicer-select="printerId"]')!;
     printerSel.value = slicer.printerId;

@@ -21,7 +21,7 @@ import type {
 } from "../src/engine/types";
 
 describe("STARTER_PROFILES and FAMILY_PROFILES", () => {
-  it("contains all 130 ColiWorks starter profiles", () => {
+  it("contains all 130 starter profiles", () => {
     const keys = Object.keys(STARTER_PROFILES);
     expect(keys.length).toBe(130);
   });
@@ -360,5 +360,27 @@ describe("Wall panel (painel) & extended sections", () => {
       );
       expect(radii.every((r) => Number.isFinite(r) && r > 0)).toBe(true);
     }
+  });
+
+  it("applies floor-lamp starter defaults for chFita, chTorcida, chContas, and chDrapeado", () => {
+    const chFita = createDefaultPart({ category: "chao", presetId: "chFita" });
+    expect(chFita.twist).toBe(540);
+    expect(chFita.printTex).toBe("rings");
+    expect(chFita.fluteCount).toBe(140);
+    expect(chFita.fluteDepth).toBe(1.2);
+    expect(chFita.sectionType).toBe("wave");
+
+    const chTorcida = createDefaultPart({ category: "chao", presetId: "chTorcida" });
+    expect(chTorcida.twist).toBe(200);
+    expect(chTorcida.sectionType).toBe("star");
+
+    const chContas = createDefaultPart({ category: "chao", presetId: "chContas" });
+    expect(chContas.printTex).toBe("balls");
+    expect(chContas.fluteCount).toBe(22);
+    expect(chContas.fluteDepth).toBe(6);
+
+    const chDrapeado = createDefaultPart({ category: "chao", presetId: "chDrapeado" });
+    expect(chDrapeado.twist).toBe(150);
+    expect(chDrapeado.printTex).toBe("organic");
   });
 });

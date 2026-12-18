@@ -740,4 +740,31 @@ describe("Coil nozzle effect, Brim & Skirt, Verdict & Suggest Ideal", () => {
     expect(suggestion.patch.layerH).toBeDefined();
     expect(suggestion.reason.length).toBeGreaterThan(5);
   });
+
+  it("applies aroPerfil/aroRitmo relief variants and corrugaThick/corrugaRibs in spiral double-wavy mode", () => {
+    const ringsStep = createDefaultPart({
+      presetId: "cilindro",
+      height: 60,
+      maxDiameter: 80,
+      printTex: "rings",
+      aroPerfil: "degrau",
+      aroRitmo: "progressivo",
+      aroCount: 14,
+      fluteDepth: 3.5,
+    });
+    const cfg = makeTestCfg({
+      vaseMode: "spiral",
+      wallMode: "corrugada",
+      corrugaThick: 6.4,
+      corrugaRibs: 16,
+      layerH: 0.5,
+      fillDensity: 0,
+    });
+    const slice = slicePartToToolpath(ringsStep, cfg);
+    expect(slice.modeUsed).toBe("spiral");
+    expect(slice.wallModeUsed).toBe("corrugada");
+    const midPts = slice.layers[Math.floor(slice.totalLayers / 2)].points;
+    const radii = midPts.map((p) => Math.hypot(p.x, p.y));
+    expect(Math.max(...radii) - Math.min(...radii)).toBeGreaterThan(3.0);
+  });
 });

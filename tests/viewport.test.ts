@@ -105,7 +105,7 @@ function getLuminance(r: number, g: number, b: number): number {
 }
 
 describe("previewMesh.ts — PBR finishes, cut plane, and internal bulb light", () => {
-  it("createPartMaterial returns distinct physical properties for all 4 ColiWorks finishes", () => {
+  it("createPartMaterial returns distinct physical properties for all 4 surface finishes", () => {
     const finishes: MaterialFinish[] = [
       "ceramica",
       "matte",
