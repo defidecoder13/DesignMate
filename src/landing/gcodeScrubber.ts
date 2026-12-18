@@ -77,9 +77,31 @@ export function initGcodeScrubber(doc: Document): LandingController {
 
   let didInitialFit = false;
   let rafId = 0;
+  let pendingLayer = totalLayers;
+
+  const rebuild = () => {
+    rafId = 0;
+    if (!viewport.webglAvailable) return;
+    clearThreeGroup(viewport.partGroup);
+    const visual = buildToolpathVisual(slice, {
+      mode: "bead",
+      colorBy: "brand",
+      maxLayer: pendingLayer,
+      brandColor: "#6c5ce7",
+      nozzleMm: cfg.nozzleMm,
+    });
+    viewport.partGroup.add(visual);
+    if (!didInitialFit) {
+      didInitialFit = true;
+      viewport.fitView();
+    } else {
+      viewport.renderOnce();
+    }
+  };
 
   const renderLayer = (layerCount: number) => {
     const clamped = Math.max(1, Math.min(totalLayers, Math.round(layerCount)));
+    pendingLayer = clamped;
     if (layerReadout) {
       layerReadout.textContent = `Layer ${clamped} / ${totalLayers}`;
     }
@@ -88,26 +110,6 @@ export function initGcodeScrubber(doc: Document): LandingController {
       toolpath: true,
       layerRatio: clamped / totalLayers,
     });
-
-    const rebuild = () => {
-      rafId = 0;
-      if (!viewport.webglAvailable) return;
-      clearThreeGroup(viewport.partGroup);
-      const visual = buildToolpathVisual(slice, {
-        mode: "bead",
-        colorBy: "brand",
-        maxLayer: clamped,
-        brandColor: "#6c5ce7",
-        nozzleMm: cfg.nozzleMm,
-      });
-      viewport.partGroup.add(visual);
-      if (!didInitialFit) {
-        didInitialFit = true;
-        viewport.fitView();
-      } else {
-        viewport.renderOnce();
-      }
-    };
 
     if (!viewport.webglAvailable) {
       return;

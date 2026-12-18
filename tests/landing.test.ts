@@ -355,4 +355,118 @@ describe("DesignMate Landing Page (/)", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(localStorage.getItem("designmate.testKey")).toBeNull();
   });
+
+  it("keeps sessionStorage microHandoff pure until the clicked widget's Studio link is activated", async () => {
+    loadLandingBodyIntoDom();
+    const { initLanding } = await import("../src/landing/main");
+    const handle = initLanding(document);
+    cleanup = () => handle.dispose();
+
+    // Neither widget writes sessionStorage on initial mount
+    expect(sessionStorage.getItem("designmate.microHandoff")).toBeNull();
+
+    // Mutate Micro-Studio, then trigger One-Tap generation
+    const wavyBtn = document.querySelector<HTMLButtonElement>('[data-micro-relief="wavy"]');
+    const heightInput = document.querySelector<HTMLInputElement>("[data-micro-height]");
+    const tapBtn = document.querySelector<HTMLButtonElement>("[data-onetap-generate]");
+    const microLink = document.querySelector<HTMLAnchorElement>("[data-micro-open-studio]");
+    const oneTapLink = document.querySelector<HTMLAnchorElement>("[data-onetap-studio-link]");
+    expect(wavyBtn && heightInput && tapBtn && microLink && oneTapLink).toBeTruthy();
+
+    wavyBtn!.click();
+    heightInput!.value = "230";
+    heightInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    tapBtn!.click();
+
+    // Still pure before any link click
+    expect(sessionStorage.getItem("designmate.microHandoff")).toBeNull();
+
+    // Prevent jsdom navigation on anchor click
+    const preventNav = (e: Event) => e.preventDefault();
+    microLink!.addEventListener("click", preventNav);
+    oneTapLink!.addEventListener("click", preventNav);
+
+    // Clicking Micro-Studio link writes Micro-Studio's payload
+    microLink!.click();
+    const afterMicroClick = JSON.parse(
+      sessionStorage.getItem("designmate.microHandoff") || "{}"
+    ) as Record<string, unknown>;
+    expect(afterMicroClick.printTex).toBe("wavy");
+    expect(afterMicroClick.height).toBe(230);
+
+    // Clicking One-Tap link writes One-Tap's payload matching its own ?fromMicro= URL
+    oneTapLink!.click();
+    const afterOneTapClick = JSON.parse(
+      sessionStorage.getItem("designmate.microHandoff") || "{}"
+    ) as Record<string, unknown>;
+    const oneTapHrefParam = (oneTapLink!.getAttribute("href") ?? "").split("fromMicro=")[1];
+    const decodedOneTap = decodeBase64UrlJson(oneTapHrefParam);
+    expect(afterOneTapClick).toEqual(decodedOneTap);
+  });
+
+  it("renders the final scrubbed layer in WebGL when multiple scrubber inputs fire within one RAF frame", async () => {
+    loadLandingBodyIntoDom();
+    const THREE = await import("three");
+    const fakeGroup = new THREE.Group();
+    const rafQueue: Array<FrameRequestCallback> = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCaf = globalThis.cancelAnimationFrame;
+
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    globalThis.cancelAnimationFrame = vi.fn();
+
+    vi.resetModules();
+    vi.doMock("../src/viewport/scene", () => ({
+      createViewport: () => ({
+        scene: new THREE.Scene(),
+        camera: new THREE.PerspectiveCamera(),
+        renderer: null,
+        controls: null,
+        partGroup: fakeGroup,
+        webglAvailable: true,
+        fitView: vi.fn(),
+        setAutoRotate: vi.fn(),
+        setTheme: vi.fn(),
+        setGrid: vi.fn(),
+        capturePngDataUrl: () => "",
+        renderOnce: vi.fn(),
+        resize: vi.fn(),
+        dispose: vi.fn(),
+      }),
+    }));
+
+    try {
+      const { initGcodeScrubber } = await import("../src/landing/gcodeScrubber");
+      const ctrl = initGcodeScrubber(document);
+      cleanup = () => ctrl.dispose();
+
+      const scrubber = document.querySelector<HTMLInputElement>("[data-gcode-scrubber]");
+      const readout = document.querySelector<HTMLElement>("[data-gcode-layer-readout]");
+      expect(scrubber).not.toBeNull();
+      const maxLayer = Number(scrubber!.max);
+      expect(maxLayer).toBeGreaterThan(30);
+
+      // Fire 3 rapid input events within a single animation frame
+      for (const layerVal of [5, 18, 42]) {
+        scrubber!.value = String(layerVal);
+        scrubber!.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+
+      expect(readout!.textContent).toContain(`Layer 42 / ${maxLayer}`);
+      expect(rafQueue.length).toBe(1);
+
+      // Flush the queued RAF callback and verify the 3D bead visual built the FINAL layer (42)
+      rafQueue[0](performance.now());
+      expect(fakeGroup.children.length).toBe(1);
+      expect(fakeGroup.children[0].userData.renderedLayers).toBe(42);
+    } finally {
+      vi.doUnmock("../src/viewport/scene");
+      vi.resetModules();
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCaf;
+    }
+  });
 });

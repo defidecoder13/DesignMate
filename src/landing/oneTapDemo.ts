@@ -12,7 +12,7 @@ import {
   renderProfileFallbackSvg,
   type LandingController,
 } from "./hero3d";
-import { encodeMicroPayload } from "./microStudio";
+import { encodeMicroPayload, persistMicroHandoff } from "./microStudio";
 
 const RELIEF_NAME: Record<string, string> = {
   none: "Smooth",
@@ -108,8 +108,13 @@ export function initOneTapDemo(doc: Document): LandingController {
     renderState();
   };
 
+  const onStudioLinkClick = () => {
+    persistMicroHandoff(currentPart);
+  };
+
   generateBtn?.addEventListener("click", onGenerate);
   dislikeBtn?.addEventListener("click", onDislike);
+  studioLink?.addEventListener("click", onStudioLinkClick);
 
   renderState();
 
@@ -117,6 +122,7 @@ export function initOneTapDemo(doc: Document): LandingController {
     dispose() {
       generateBtn?.removeEventListener("click", onGenerate);
       dislikeBtn?.removeEventListener("click", onDislike);
+      studioLink?.removeEventListener("click", onStudioLinkClick);
       clearThreeGroup(viewport.partGroup);
       viewport.dispose();
     },

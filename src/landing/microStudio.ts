@@ -33,12 +33,8 @@ export interface MicroHandoffPayload {
   sectionType?: PieceModel["sectionType"];
 }
 
-/**
- * Encode a `PieceModel`'s parametric state into a compact URL-safe base64 string
- * for handing off from Landing widgets into `studio.html?fromMicro=...`.
- */
-export function encodeMicroPayload(part: PieceModel): string {
-  const payload: MicroHandoffPayload = {
+function buildMicroHandoffPayload(part: PieceModel): MicroHandoffPayload {
+  return {
     category: part.category,
     presetId: part.presetId,
     printTex: part.printTex,
@@ -51,14 +47,30 @@ export function encodeMicroPayload(part: PieceModel): string {
     })),
     sectionType: part.sectionType,
   };
-  const json = JSON.stringify(payload);
+}
+
+/**
+ * Persist a micro-handoff payload to `sessionStorage` on link navigation.
+ */
+export function persistMicroHandoff(part: PieceModel): void {
   try {
     if (typeof sessionStorage !== "undefined") {
-      sessionStorage.setItem(MICRO_STORAGE_KEY, json);
+      sessionStorage.setItem(
+        MICRO_STORAGE_KEY,
+        JSON.stringify(buildMicroHandoffPayload(part))
+      );
     }
   } catch {
     // Ignore storage access errors
   }
+}
+
+/**
+ * Encode a `PieceModel`'s parametric state into a compact URL-safe base64 string
+ * for handing off from Landing widgets into `studio.html?fromMicro=...`.
+ */
+export function encodeMicroPayload(part: PieceModel): string {
+  const json = JSON.stringify(buildMicroHandoffPayload(part));
   const bytes = new TextEncoder().encode(json);
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -426,6 +438,13 @@ export function initMicroStudio(doc: Document): LandingController {
       profileSvg.removeEventListener("pointercancel", onPointerUp);
       profileSvg.removeEventListener("keydown", onKeyDown);
     });
+  }
+
+  // Persist Micro-Studio handoff only when user clicks one of its Studio links
+  for (const link of studioLinks) {
+    const onStudioClick = () => persistMicroHandoff(shadePart);
+    link.addEventListener("click", onStudioClick);
+    listeners.push(() => link.removeEventListener("click", onStudioClick));
   }
 
   // Binary STL Download
