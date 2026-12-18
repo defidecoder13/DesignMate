@@ -295,13 +295,25 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     edge0.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 160, clientY: 60 }));
     expect(poly.length).toBe(5);
 
-    // Drag vertex 1
+    // Drag vertex 1 and verify <circle> DOM node identity + continuous keyboard nudges
     const v1 = host.querySelector<SVGCircleElement>('[data-fp-vertex="0:1"]')!;
     const prevV1 = [...poly[1]];
     v1.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 110, clientY: 36 }));
+    svg.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 125, clientY: 46 }));
+    expect(host.querySelector('[data-fp-vertex="0:1"]')).toBe(v1);
     svg.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 130, clientY: 50 }));
     svg.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 130, clientY: 50 }));
     expect(poly[1][0]).not.toBeCloseTo(prevV1[0], 3);
+    expect(host.querySelector('[data-fp-vertex="0:1"]')).toBe(v1);
+
+    // Continuous keyboard nudges preserve focus & DOM identity on vertex
+    v1.focus();
+    const xAfterDrag = poly[1][0];
+    v1.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.activeElement).toBe(v1);
+    v1.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(document.activeElement).toBe(v1);
+    expect(poly[1][0]).toBeCloseTo(xAfterDrag + 0.06, 2);
 
     // Double-click vertex to remove it back to 4
     host.querySelector<SVGCircleElement>('[data-fp-vertex="0:1"]')!
@@ -368,14 +380,26 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     expect(svg).not.toBeNull();
     mockSvgRect(svg, 220, 180);
 
-    // Drag single handle (1, 2)
+    // Drag single handle (1, 2) and verify <circle> DOM node identity + continuous keyboard nudges
     const h12 = host.querySelector<SVGCircleElement>('[data-cage-handle="1:2"]')!;
     h12.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 90, clientY: 100 }));
+    svg.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 104, clientY: 92 }));
+    expect(host.querySelector('[data-cage-handle="1:2"]')).toBe(h12);
     svg.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 118, clientY: 82 }));
     svg.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 118, clientY: 82 }));
 
     expect(cage.offsets[1 * 6 + 2].dr).not.toBe(0);
     expect(cage.offsets[1 * 6 + 0].dr).toBe(0);
+    expect(host.querySelector('[data-cage-handle="1:2"]')).toBe(h12);
+
+    // Continuous keyboard nudges preserve focus & DOM node identity across multiple presses
+    h12.focus();
+    const drBeforeKeys = cage.offsets[1 * 6 + 2].dr;
+    h12.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(document.activeElement).toBe(h12);
+    h12.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect(document.activeElement).toBe(h12);
+    expect(cage.offsets[1 * 6 + 2].dr).toBeCloseTo(drBeforeKeys - 0.08, 2);
 
     // Shift + drag on (2, 1) moves entire ring 2
     const h21 = host.querySelector<SVGCircleElement>('[data-cage-handle="2:1"]')!;
@@ -527,6 +551,85 @@ describe("DesignMate Studio Shell, Store & Interactive Editors", () => {
     root.querySelector<HTMLButtonElement>('[data-inspector-tab="slicer"]')!.click();
     root.querySelector<HTMLButtonElement>('[data-action="open-presets"]')!.click();
     expect(onOpenPresets).toHaveBeenCalledTimes(1);
+
+    app.dispose();
+  });
+
+  it("keeps Inspector DOM synchronized on Undo/Redo, preset clicks, Surprise me, Flip, and Slicer cascades", () => {
+    const root = loadStudioBodyIntoDom();
+    const app = createStudioApp(root, { initialSearch: "?family=vaso" });
+
+    const heightSlider = () => root.querySelector<HTMLInputElement>('[data-bind="height"]')!;
+    const heightVal = () => root.querySelector<HTMLElement>('[data-val="height"]')!;
+    const diaSlider = () => root.querySelector<HTMLInputElement>('[data-bind="maxDiameter"]')!;
+    const flippedChk = () => root.querySelector<HTMLInputElement>('[data-bind="flipped"]')!;
+
+    // 1. Starter Form preset click updates height/maxDiameter sliders & readouts
+    const meipingBtn = root.querySelector<HTMLButtonElement>('[data-preset-id="meiping"]')!;
+    expect(meipingBtn).not.toBeNull();
+    meipingBtn.click();
+    expect(Number(heightSlider().value)).toBe(app.store.getActivePart().height);
+    expect(heightVal().textContent).toBe(`${Math.round(app.store.getActivePart().height)} mm`);
+    expect(Number(diaSlider().value)).toBe(app.store.getActivePart().maxDiameter);
+
+    // 2. Undo / Redo syncs Shape sliders and readouts
+    const meipingHeight = app.store.getActivePart().height;
+    app.store.undo();
+    expect(Number(heightSlider().value)).toBe(app.store.getActivePart().height);
+    expect(heightVal().textContent).toBe(`${Math.round(app.store.getActivePart().height)} mm`);
+    app.store.redo();
+    expect(Number(heightSlider().value)).toBe(meipingHeight);
+    expect(heightVal().textContent).toBe(`${Math.round(meipingHeight)} mm`);
+
+    // 3. Surprise me syncs Shape sliders & readouts
+    root.querySelector<HTMLButtonElement>('[data-action="surprise"]')!.click();
+    expect(Number(heightSlider().value)).toBe(app.store.getActivePart().height);
+    expect(heightVal().textContent).toBe(`${Math.round(app.store.getActivePart().height)} mm`);
+    expect(Number(diaSlider().value)).toBe(app.store.getActivePart().maxDiameter);
+
+    // 4. Viewport Flip button syncs flipped checkbox in Inspector
+    expect(flippedChk().checked).toBe(false);
+    root.querySelector<HTMLButtonElement>('[data-vp-action="flip"]')!.click();
+    expect(app.store.getActivePart().flipped).toBe(true);
+    expect(flippedChk().checked).toBe(true);
+
+    // 5. Slicer cascades (Printer -> Nozzle/Flow, Nozzle -> WallWidth/Flow, Filament -> Temps/Flow)
+    root.querySelector<HTMLButtonElement>('[data-inspector-tab="slicer"]')!.click();
+    const printerSel = root.querySelector<HTMLSelectElement>('[data-slicer-select="printerId"]')!;
+    const nozzleSel = root.querySelector<HTMLSelectElement>('[data-slicer-select="nozzleMm"]')!;
+    const filSel = root.querySelector<HTMLSelectElement>('[data-slicer-select="filamentId"]')!;
+    const wallWidthInput = root.querySelector<HTMLInputElement>('[data-slicer="wallWidthMm"]')!;
+    const nozzleTempInput = root.querySelector<HTMLInputElement>('[data-slicer="nozzleTempC"]')!;
+    const bedTempInput = root.querySelector<HTMLInputElement>('[data-slicer="bedTempC"]')!;
+    const flowInput = root.querySelector<HTMLInputElement>('[data-slicer="maxVolumetricFlow"]')!;
+    const flowVal = root.querySelector<HTMLElement>('[data-slicer-val="maxVolumetricFlow"]')!;
+
+    // Change nozzle to 0.8 -> cascades wallWidthMm & maxVolumetricFlow
+    nozzleSel.value = "0.8";
+    nozzleSel.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(Number(wallWidthInput.value)).toBeCloseTo(0.9, 2);
+    expect(Number(flowInput.value)).toBe(app.store.project.slicer.maxVolumetricFlow);
+    expect(flowVal.textContent).toBe(`${app.store.project.slicer.maxVolumetricFlow.toFixed(1)} mm³/s`);
+
+    // Change filament to generic-petg -> cascades nozzleTempC, bedTempC, maxVolumetricFlow
+    filSel.value = "generic-petg";
+    filSel.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(Number(nozzleTempInput.value)).toBe(245);
+    expect(Number(bedTempInput.value)).toBe(80);
+    expect(Number(flowInput.value)).toBe(app.store.project.slicer.maxVolumetricFlow);
+
+    // Change printer to creality-ender3 -> cascades nozzleMm, wallWidthMm, maxVolumetricFlow
+    printerSel.value = "creality-ender3";
+    printerSel.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(nozzleSel.value).toBe("0.4");
+    expect(Number(wallWidthInput.value)).toBeCloseTo(0.45, 2);
+    expect(Number(flowInput.value)).toBe(app.store.project.slicer.maxVolumetricFlow);
+
+    // Undo restores slicer values in DOM too
+    app.store.undo();
+    expect(printerSel.value).toBe(app.store.project.slicer.printerId);
+    expect(nozzleSel.value).toBe(String(app.store.project.slicer.nozzleMm));
+    expect(Number(nozzleTempInput.value)).toBe(app.store.project.slicer.nozzleTempC);
 
     app.dispose();
   });

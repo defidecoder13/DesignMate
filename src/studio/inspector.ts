@@ -174,6 +174,7 @@ export function createInspector(
   let profileEditor: ProfileEditorController | null = null;
   let floorPlanEditor: FloorPlanEditorController | null = null;
   let cageEditor: CageEditorController | null = null;
+  const liveSyncFns: Array<() => void> = [];
 
   container.innerHTML = `
     <div class="dm-inspector-header">
@@ -197,6 +198,7 @@ export function createInspector(
   const bodyEl = container.querySelector<HTMLElement>("[data-inspector-body]")!;
 
   const disposeEditors = () => {
+    liveSyncFns.length = 0;
     profileEditor?.dispose();
     profileEditor = null;
     floorPlanEditor?.dispose();
@@ -224,6 +226,7 @@ export function createInspector(
       part.socket,
       part.fit.role,
       part.selfWatering,
+      part.dentroLiso,
       Boolean(part.heightmapData),
       showAllProfiles,
       store.project.slicer.varLayer,
@@ -242,9 +245,16 @@ export function createInspector(
     const input = bodyEl.querySelector<HTMLInputElement>(`[data-bind="${name}"]`);
     const readout = bodyEl.querySelector<HTMLElement>(`[data-val="${name}"]`);
     if (!input) return;
-    const init = getVal(store.getActivePart());
-    input.value = String(init);
-    if (readout) readout.textContent = format(init);
+
+    const sync = () => {
+      const val = getVal(store.getActivePart());
+      if (document.activeElement !== input) {
+        input.value = String(val);
+      }
+      if (readout) readout.textContent = format(val);
+    };
+    liveSyncFns.push(sync);
+    sync();
 
     input.addEventListener("input", () => {
       const val = Number(input.value);
@@ -263,7 +273,12 @@ export function createInspector(
   ) => {
     const input = bodyEl.querySelector<HTMLInputElement>(`[data-bind="${name}"]`);
     if (!input) return;
-    input.checked = getVal(store.getActivePart());
+    const sync = () => {
+      input.checked = getVal(store.getActivePart());
+    };
+    liveSyncFns.push(sync);
+    sync();
+
     input.addEventListener("change", () => {
       store.updateActivePart((p) => apply(p, input.checked));
     });
@@ -276,7 +291,12 @@ export function createInspector(
   ) => {
     const select = bodyEl.querySelector<HTMLSelectElement>(`[data-bind="${name}"]`);
     if (!select) return;
-    select.value = getVal(store.getActivePart());
+    const sync = () => {
+      select.value = getVal(store.getActivePart());
+    };
+    liveSyncFns.push(sync);
+    sync();
+
     select.addEventListener("change", () => {
       store.updateActivePart((p) => apply(p, select.value));
     });
@@ -291,9 +311,16 @@ export function createInspector(
     const input = bodyEl.querySelector<HTMLInputElement>(`[data-slicer="${name}"]`);
     const readout = bodyEl.querySelector<HTMLElement>(`[data-slicer-val="${name}"]`);
     if (!input) return;
-    const init = getVal();
-    input.value = String(init);
-    if (readout) readout.textContent = format(init);
+    const sync = () => {
+      const val = getVal();
+      if (document.activeElement !== input) {
+        input.value = String(val);
+      }
+      if (readout) readout.textContent = format(val);
+    };
+    liveSyncFns.push(sync);
+    sync();
+
     input.addEventListener("input", () => {
       const v = Number(input.value);
       if (!Number.isFinite(v)) return;
@@ -301,7 +328,6 @@ export function createInspector(
       store.updateSlicer({ [name]: v } as never, {
         coalesceKey: `slicer-${name}`,
       });
-      // Allow custom setter when needed
       void apply;
     });
   };
@@ -309,6 +335,10 @@ export function createInspector(
   const syncLiveValuesWithoutRebuild = () => {
     const part = store.getActivePart();
     const slicer = store.project.slicer;
+
+    for (const sync of liveSyncFns) {
+      sync();
+    }
 
     // Update profile, floorplan, cage editors in place
     profileEditor?.update(part.rings, part.smoothing);
@@ -390,6 +420,14 @@ export function createInspector(
 
       const scaleInput = bodyEl.querySelector<HTMLInputElement>("[data-stl-scale]")!;
       const scaleVal = bodyEl.querySelector<HTMLElement>('[data-val="stlScale"]')!;
+      liveSyncFns.push(() => {
+        const curStl = store.getActivePart().stlImport;
+        if (!curStl) return;
+        if (document.activeElement !== scaleInput) {
+          scaleInput.value = String(curStl.scale);
+        }
+        scaleVal.textContent = `${curStl.scale.toFixed(2)}×`;
+      });
       scaleInput.addEventListener("input", () => {
         const s = Number(scaleInput.value);
         if (!Number.isFinite(s) || s <= 0) return;
@@ -729,20 +767,28 @@ export function createInspector(
   };
 
   const bindSectionParamInputs = (part: PieceModel) => {
-    const defaults: Record<string, number> = {
-      exponent: part.sectionParams.exponent ?? 4,
-      aspect: part.sectionParams.aspect ?? 1,
-      sides: part.sectionParams.sides ?? (part.sectionType === "canelado" ? 18 : 8),
-      amp: part.sectionParams.amp ?? 0.14,
-      m: part.sectionParams.m ?? 6,
-      n1: part.sectionParams.n1 ?? 1.2,
-    };
+    const getDefaults = (p: PieceModel): Record<string, number> => ({
+      exponent: p.sectionParams.exponent ?? 4,
+      aspect: p.sectionParams.aspect ?? 1,
+      sides: p.sectionParams.sides ?? (p.sectionType === "canelado" ? 18 : 8),
+      amp: p.sectionParams.amp ?? 0.14,
+      m: p.sectionParams.m ?? 6,
+      n1: p.sectionParams.n1 ?? 1.2,
+    });
+    const initDefaults = getDefaults(part);
     bodyEl.querySelectorAll<HTMLInputElement>("[data-sec]").forEach((input) => {
       const key = input.dataset.sec as keyof PieceModel["sectionParams"];
-      const val = defaults[key] ?? 1;
-      input.value = String(val);
       const valEl = bodyEl.querySelector<HTMLElement>(`[data-sec-val="${key}"]`);
-      if (valEl) valEl.textContent = String(val);
+      const sync = () => {
+        const val = getDefaults(store.getActivePart())[key] ?? initDefaults[key] ?? 1;
+        if (document.activeElement !== input) {
+          input.value = String(val);
+        }
+        if (valEl) valEl.textContent = String(val);
+      };
+      liveSyncFns.push(sync);
+      sync();
+
       input.addEventListener("input", () => {
         const num = Number(input.value);
         if (!Number.isFinite(num)) return;
@@ -1173,6 +1219,9 @@ export function createInspector(
 
     const fitRoleEl = bodyEl.querySelector<HTMLSelectElement>('[data-fit="role"]');
     if (fitRoleEl) {
+      liveSyncFns.push(() => {
+        fitRoleEl.value = store.getActivePart().fit.role;
+      });
       fitRoleEl.value = part.fit.role;
       fitRoleEl.addEventListener("change", () => {
         store.updateActivePart((p) => {
@@ -1182,6 +1231,9 @@ export function createInspector(
     }
     const fitToEl = bodyEl.querySelector<HTMLSelectElement>('[data-fit="to"]');
     if (fitToEl) {
+      liveSyncFns.push(() => {
+        fitToEl.value = store.getActivePart().fit.to ?? "";
+      });
       fitToEl.value = part.fit.to ?? "";
       fitToEl.addEventListener("change", () => {
         store.updateActivePart((p) => {
@@ -1191,6 +1243,9 @@ export function createInspector(
     }
     const fitTypeEl = bodyEl.querySelector<HTMLSelectElement>('[data-fit="joinType"]');
     if (fitTypeEl) {
+      liveSyncFns.push(() => {
+        fitTypeEl.value = store.getActivePart().fit.joinType;
+      });
       fitTypeEl.value = part.fit.joinType;
       fitTypeEl.addEventListener("change", () => {
         store.updateActivePart((p) => {
@@ -1200,6 +1255,9 @@ export function createInspector(
     }
     const fitWebEl = bodyEl.querySelector<HTMLSelectElement>('[data-fit="bayonetWeb"]');
     if (fitWebEl) {
+      liveSyncFns.push(() => {
+        fitWebEl.value = store.getActivePart().fit.bayonetWeb;
+      });
       fitWebEl.value = part.fit.bayonetWeb;
       fitWebEl.addEventListener("change", () => {
         store.updateActivePart((p) => {
@@ -1209,10 +1267,19 @@ export function createInspector(
     }
     bodyEl.querySelectorAll<HTMLInputElement>("[data-fit-range]").forEach((input) => {
       const key = input.dataset.fitRange as "bayonetDia" | "bayonetClear";
+      const valEl = bodyEl.querySelector<HTMLElement>(`[data-fit-val="${key}"]`);
+      liveSyncFns.push(() => {
+        const val = store.getActivePart().fit[key];
+        if (document.activeElement !== input) {
+          input.value = String(val);
+        }
+        if (valEl) {
+          valEl.textContent = key === "bayonetClear" ? `${val.toFixed(2)} mm` : `${Math.round(val)} mm`;
+        }
+      });
       input.addEventListener("input", () => {
         const val = Number(input.value);
         if (!Number.isFinite(val)) return;
-        const valEl = bodyEl.querySelector<HTMLElement>(`[data-fit-val="${key}"]`);
         if (valEl) {
           valEl.textContent = key === "bayonetClear" ? `${val.toFixed(2)} mm` : `${Math.round(val)} mm`;
         }
@@ -1299,6 +1366,18 @@ export function createInspector(
     });
 
     const picker = bodyEl.querySelector<HTMLInputElement>("[data-color-picker]");
+    liveSyncFns.push(() => {
+      const cur = store.getActivePart();
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-material-id]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.materialId === cur.material);
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-finish-id]").forEach((btn) => {
+        btn.classList.toggle("is-active", btn.dataset.finishId === cur.finish);
+      });
+      if (picker && document.activeElement !== picker) {
+        picker.value = cur.color;
+      }
+    });
     picker?.addEventListener("input", () => {
       store.updateActivePart(
         { color: picker.value },
@@ -1369,7 +1448,7 @@ export function createInspector(
       <section class="dm-card">
         <div class="dm-card-head"><h3>Speed &amp; Cooling</h3></div>
         <label class="dm-field"><span>Print speed <strong data-slicer-val="printSpeedMmS"></strong></span><input type="range" min="20" max="350" step="5" data-slicer="printSpeedMmS" /></label>
-        <label class="dm-field"><span>Max volumetric flow <strong data-slicer-val="maxVolumetricFlow"></strong></span><input type="range" min="4" max="32" step="0.5" data-slicer="maxVolumetricFlow" /></label>
+        <label class="dm-field"><span>Max volumetric flow <strong data-slicer-val="maxVolumetricFlow"></strong></span><input type="range" min="4" max="50" step="0.5" data-slicer="maxVolumetricFlow" /></label>
         <label class="dm-field"><span>Min layer time <strong data-slicer-val="minLayerTime"></strong></span><input type="range" min="1" max="20" step="1" data-slicer="minLayerTime" /></label>
         <label class="dm-inline-check"><input type="checkbox" data-slicer-bool="overhangSlowdown" ${slicer.overhangSlowdown ? "checked" : ""} /><span>Overhang slowdown</span></label>
         <div class="dm-two-col dm-mt-2">
@@ -1391,11 +1470,13 @@ export function createInspector(
     const printerSel = bodyEl.querySelector<HTMLSelectElement>('[data-slicer-select="printerId"]')!;
     printerSel.value = slicer.printerId;
     printerSel.addEventListener("change", () => {
+      const curSlicer = store.project.slicer;
       const pr = resolvePrinterConfig(printerSel.value, store.prefs.customPrinters);
-      const fl = resolveFilamentConfig(slicer.filamentId, store.prefs.customFilaments);
+      const fl = resolveFilamentConfig(curSlicer.filamentId, store.prefs.customFilaments);
       store.updateSlicer({
         printerId: pr.id,
         nozzleMm: pr.defaultNozzleMm,
+        wallWidthMm: Number((pr.defaultNozzleMm * 1.125).toFixed(3)),
         fitClearanceMm: pr.fitClearanceMm,
         maxVolumetricFlow: getVolumetricCap(pr.id, pr.defaultNozzleMm, fl.material, store.prefs.customPrinters),
       });
@@ -1404,25 +1485,27 @@ export function createInspector(
     const nozzleSel = bodyEl.querySelector<HTMLSelectElement>('[data-slicer-select="nozzleMm"]')!;
     nozzleSel.value = String(slicer.nozzleMm);
     nozzleSel.addEventListener("change", () => {
+      const curSlicer = store.project.slicer;
       const nz = Number(nozzleSel.value) || 0.4;
-      const fl = resolveFilamentConfig(slicer.filamentId, store.prefs.customFilaments);
+      const fl = resolveFilamentConfig(curSlicer.filamentId, store.prefs.customFilaments);
       store.updateSlicer({
         nozzleMm: nz,
         wallWidthMm: Number((nz * 1.125).toFixed(3)),
-        maxVolumetricFlow: getVolumetricCap(slicer.printerId, nz, fl.material, store.prefs.customPrinters),
+        maxVolumetricFlow: getVolumetricCap(curSlicer.printerId, nz, fl.material, store.prefs.customPrinters),
       });
     });
 
     const filSel = bodyEl.querySelector<HTMLSelectElement>('[data-slicer-select="filamentId"]')!;
     filSel.value = slicer.filamentId;
     filSel.addEventListener("change", () => {
+      const curSlicer = store.project.slicer;
       const fl = resolveFilamentConfig(filSel.value, store.prefs.customFilaments);
       store.updateSlicer({
         filamentId: fl.id,
         nozzleTempC: fl.nozzleTempC,
         bedTempC: fl.bedTempC,
         fanPercent: fl.fanPercent,
-        maxVolumetricFlow: getVolumetricCap(slicer.printerId, slicer.nozzleMm, fl.material, store.prefs.customPrinters),
+        maxVolumetricFlow: getVolumetricCap(curSlicer.printerId, curSlicer.nozzleMm, fl.material, store.prefs.customPrinters),
       });
     });
 
@@ -1432,15 +1515,38 @@ export function createInspector(
       });
     });
 
-    bodyEl.querySelector<HTMLInputElement>('[data-slicer-check="corrugada"]')?.addEventListener("change", (e) => {
-      const checked = (e.currentTarget as HTMLInputElement).checked;
-      store.updateSlicer({ wallMode: checked ? "corrugada" : "standard" });
+    const corrugadaChk = bodyEl.querySelector<HTMLInputElement>('[data-slicer-check="corrugada"]');
+    corrugadaChk?.addEventListener("change", () => {
+      store.updateSlicer({ wallMode: corrugadaChk.checked ? "corrugada" : "standard" });
     });
 
     bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
       chk.addEventListener("change", () => {
         const key = chk.dataset.slicerBool as "varLayer" | "overhangSlowdown";
         store.updateSlicer({ [key]: chk.checked });
+      });
+    });
+
+    liveSyncFns.push(() => {
+      const curSlicer = store.project.slicer;
+      const curPart = store.getActivePart();
+      const spiralOk = isSpiralAllowedForPart(curPart).allowed;
+      printerSel.value = curSlicer.printerId;
+      nozzleSel.value = String(curSlicer.nozzleMm);
+      filSel.value = curSlicer.filamentId;
+      if (corrugadaChk) {
+        corrugadaChk.checked = curSlicer.wallMode === "corrugada";
+      }
+      bodyEl.querySelectorAll<HTMLInputElement>("[data-slicer-bool]").forEach((chk) => {
+        const key = chk.dataset.slicerBool as "varLayer" | "overhangSlowdown";
+        chk.checked = Boolean(curSlicer[key]);
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-vase-mode]").forEach((btn) => {
+        const mode = btn.dataset.vaseMode as "spiral" | "normal";
+        btn.classList.toggle("is-active", curSlicer.vaseMode === mode);
+        if (mode === "spiral") {
+          btn.disabled = !spiralOk;
+        }
       });
     });
 

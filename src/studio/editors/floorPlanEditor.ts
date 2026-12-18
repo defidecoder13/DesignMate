@@ -80,7 +80,19 @@ export function createFloorPlanEditor(
   let isDrawing = false;
   let strokePts: [number, number][] = [];
   let activeVertex: { islandIdx: number; vertIdx: number } | null = null;
+  let activeCaptureEl: Element | null = null;
   let movedDuringDrag = false;
+  let renderedLoopsKey: string | null = null;
+
+  interface LoopDomGroup {
+    polyPath: SVGPathElement;
+    edges: SVGLineElement[];
+    vertices: SVGCircleElement[];
+  }
+  const loopDom: LoopDomGroup[] = [];
+  let bgBuilt = false;
+  let loopsGroup: SVGGElement | null = null;
+  let drawPreviewPath: SVGPathElement | null = null;
 
   const wrapper = document.createElement("div");
   wrapper.className = "dm-editor dm-floorplan-editor";
@@ -167,10 +179,10 @@ export function createFloorPlanEditor(
     ];
   };
 
-  const render = () => {
-    svg.innerHTML = "";
+  const ensureStaticSvgLayers = () => {
+    if (bgBuilt) return;
+    bgBuilt = true;
 
-    // Reference circle & crosshair
     const refCircle = document.createElementNS(SVG_NS, "circle");
     refCircle.setAttribute("cx", String(CX));
     refCircle.setAttribute("cy", String(CY));
@@ -199,19 +211,31 @@ export function createFloorPlanEditor(
     vAxis.setAttribute("stroke-opacity", "0.1");
     svg.appendChild(vAxis);
 
-    const loops = getLoops();
+    loopsGroup = document.createElementNS(SVG_NS, "g");
+    svg.appendChild(loopsGroup);
+
+    drawPreviewPath = document.createElementNS(SVG_NS, "path");
+    drawPreviewPath.setAttribute("fill", "none");
+    drawPreviewPath.setAttribute("stroke", "#34d399");
+    drawPreviewPath.setAttribute("stroke-width", "2.2");
+    svg.appendChild(drawPreviewPath);
+  };
+
+  const ensureLoopsStructure = (loops: [number, number][][]) => {
+    ensureStaticSvgLayers();
+    if (!loopsGroup) return;
+    const key = loops.map((l) => (l.length >= 3 ? l.length : 0)).join(",");
+    if (key === renderedLoopsKey) return;
+    renderedLoopsKey = key;
+
+    loopsGroup.innerHTML = "";
+    loopDom.length = 0;
+
     for (let islIdx = 0; islIdx < loops.length; islIdx++) {
       const loop = loops[islIdx];
       if (loop.length < 3) continue;
 
-      const svgPts = loop.map(([nx, ny]) => toSvg(nx, ny));
-      const d =
-        svgPts
-          .map(([x, y], idx) => `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
-          .join(" ") + " Z";
-
       const polyPath = document.createElementNS(SVG_NS, "path");
-      polyPath.setAttribute("d", d);
       polyPath.setAttribute(
         "fill",
         islIdx % 2 === 0 ? "rgba(91, 75, 255, 0.22)" : "rgba(248, 113, 113, 0.16)"
@@ -219,53 +243,93 @@ export function createFloorPlanEditor(
       polyPath.setAttribute("stroke", islIdx % 2 === 0 ? "#8b7dff" : "#f87171");
       polyPath.setAttribute("stroke-width", "1.8");
       polyPath.setAttribute("stroke-linejoin", "round");
-      svg.appendChild(polyPath);
+      loopsGroup.appendChild(polyPath);
 
-      // Clickable edges for vertex insertion
-      for (let eIdx = 0; eIdx < svgPts.length; eIdx++) {
-        const a = svgPts[eIdx];
-        const b = svgPts[(eIdx + 1) % svgPts.length];
+      const edges: SVGLineElement[] = [];
+      for (let eIdx = 0; eIdx < loop.length; eIdx++) {
         const edge = document.createElementNS(SVG_NS, "line");
-        edge.setAttribute("x1", a[0].toFixed(1));
-        edge.setAttribute("y1", a[1].toFixed(1));
-        edge.setAttribute("x2", b[0].toFixed(1));
-        edge.setAttribute("y2", b[1].toFixed(1));
         edge.setAttribute("stroke", "transparent");
         edge.setAttribute("stroke-width", "12");
         edge.style.cursor = "copy";
         edge.dataset.fpEdge = `${islIdx}:${eIdx}`;
-        svg.appendChild(edge);
+        loopsGroup.appendChild(edge);
+        edges.push(edge);
       }
 
-      // Draggable vertices
-      for (let vIdx = 0; vIdx < svgPts.length; vIdx++) {
-        const [vx, vy] = svgPts[vIdx];
+      const vertices: SVGCircleElement[] = [];
+      for (let vIdx = 0; vIdx < loop.length; vIdx++) {
         const circle = document.createElementNS(SVG_NS, "circle");
-        circle.setAttribute("cx", vx.toFixed(1));
-        circle.setAttribute("cy", vy.toFixed(1));
         circle.setAttribute("r", "5");
         circle.setAttribute("fill", islIdx % 2 === 0 ? "#6c5ce7" : "#f87171");
         circle.setAttribute("stroke", "#ffffff");
         circle.setAttribute("stroke-width", "1.6");
         circle.setAttribute("class", "dm-fp-vertex");
+        circle.setAttribute("role", "slider");
+        circle.setAttribute("tabindex", "0");
+        circle.setAttribute("aria-label", `Polygon ${islIdx + 1} vertex ${vIdx + 1}`);
         circle.dataset.fpVertex = `${islIdx}:${vIdx}`;
-        svg.appendChild(circle);
+        loopsGroup.appendChild(circle);
+        vertices.push(circle);
+      }
+
+      loopDom.push({ polyPath, edges, vertices });
+    }
+  };
+
+  const render = () => {
+    const loops = getLoops().filter((l) => l.length >= 3);
+    ensureLoopsStructure(loops);
+
+    for (let islIdx = 0; islIdx < loops.length; islIdx++) {
+      const loop = loops[islIdx];
+      const dom = loopDom[islIdx];
+      if (!dom) continue;
+
+      const svgPts = loop.map(([nx, ny]) => toSvg(nx, ny));
+      const d =
+        svgPts
+          .map(([x, y], idx) => `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
+          .join(" ") + " Z";
+      dom.polyPath.setAttribute("d", d);
+
+      for (let eIdx = 0; eIdx < svgPts.length; eIdx++) {
+        const a = svgPts[eIdx];
+        const b = svgPts[(eIdx + 1) % svgPts.length];
+        const edge = dom.edges[eIdx];
+        if (edge) {
+          edge.setAttribute("x1", a[0].toFixed(1));
+          edge.setAttribute("y1", a[1].toFixed(1));
+          edge.setAttribute("x2", b[0].toFixed(1));
+          edge.setAttribute("y2", b[1].toFixed(1));
+        }
+      }
+
+      for (let vIdx = 0; vIdx < svgPts.length; vIdx++) {
+        const [vx, vy] = svgPts[vIdx];
+        const circle = dom.vertices[vIdx];
+        if (circle) {
+          circle.setAttribute("cx", vx.toFixed(1));
+          circle.setAttribute("cy", vy.toFixed(1));
+          circle.setAttribute(
+            "aria-valuetext",
+            `X ${loop[vIdx][0].toFixed(2)}, Y ${loop[vIdx][1].toFixed(2)}`
+          );
+        }
       }
     }
 
-    if (isDrawing && strokePts.length > 1) {
-      const preview = document.createElementNS(SVG_NS, "path");
-      const d = strokePts
-        .map(([nx, ny], idx) => {
-          const [x, y] = toSvg(nx, ny);
-          return `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-        })
-        .join(" ");
-      preview.setAttribute("d", d);
-      preview.setAttribute("fill", "none");
-      preview.setAttribute("stroke", "#34d399");
-      preview.setAttribute("stroke-width", "2.2");
-      svg.appendChild(preview);
+    if (drawPreviewPath) {
+      if (isDrawing && strokePts.length > 1) {
+        const d = strokePts
+          .map(([nx, ny], idx) => {
+            const [x, y] = toSvg(nx, ny);
+            return `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+          })
+          .join(" ");
+        drawPreviewPath.setAttribute("d", d);
+      } else {
+        drawPreviewPath.setAttribute("d", "");
+      }
     }
 
     drawBtn.classList.toggle("is-active", drawMode);
@@ -311,6 +375,7 @@ export function createFloorPlanEditor(
     if (!Number.isInteger(islandIdx) || !Number.isInteger(vertIdx)) return;
 
     activeVertex = { islandIdx, vertIdx };
+    activeCaptureEl = target;
     movedDuringDrag = false;
     (target as Element).setPointerCapture?.(e.pointerId);
   };
@@ -351,13 +416,54 @@ export function createFloorPlanEditor(
     }
 
     if (!activeVertex) return;
-    const target = e.target as Element | null;
-    target?.releasePointerCapture?.(e.pointerId);
+    activeCaptureEl?.releasePointerCapture?.(e.pointerId);
+    activeCaptureEl = null;
     activeVertex = null;
     if (movedDuringDrag) {
       movedDuringDrag = false;
       emitLoops(getLoops(), true);
     }
+  };
+
+  const onSvgKeyDown = (e: KeyboardEvent) => {
+    if (drawMode) return;
+    const target = e.target as Element | null;
+    const raw = target?.getAttribute("data-fp-vertex");
+    if (!raw) return;
+    const [islStr, vStr] = raw.split(":");
+    const islandIdx = Number(islStr);
+    const vertIdx = Number(vStr);
+    const loops = getLoops().map((l) => l.map(([x, y]) => [x, y] as [number, number]));
+    const loop = loops[islandIdx];
+    if (!loop || !loop[vertIdx]) return;
+
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      if (loop.length > 3) {
+        loop.splice(vertIdx, 1);
+        emitLoops(loops, true);
+      } else if (mode === "islands") {
+        loops.splice(islandIdx, 1);
+        emitLoops(loops, true);
+      }
+      return;
+    }
+
+    const step = e.shiftKey ? 0.06 : 0.03;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowUp") dy = step;
+    else if (e.key === "ArrowDown") dy = -step;
+    else return;
+
+    e.preventDefault();
+    loop[vertIdx] = [
+      Number(clamp(loop[vertIdx][0] + dx, -0.98, 0.98).toFixed(3)),
+      Number(clamp(loop[vertIdx][1] + dy, -0.98, 0.98).toFixed(3)),
+    ];
+    emitLoops(loops, true);
   };
 
   const onSvgClick = (e: MouseEvent) => {
@@ -408,6 +514,7 @@ export function createFloorPlanEditor(
   svg.addEventListener("pointercancel", onSvgPointerUp);
   svg.addEventListener("click", onSvgClick);
   svg.addEventListener("dblclick", onSvgDblClick);
+  svg.addEventListener("keydown", onSvgKeyDown);
 
   render();
 
@@ -432,6 +539,7 @@ export function createFloorPlanEditor(
       svg.removeEventListener("pointercancel", onSvgPointerUp);
       svg.removeEventListener("click", onSvgClick);
       svg.removeEventListener("dblclick", onSvgDblClick);
+      svg.removeEventListener("keydown", onSvgKeyDown);
       wrapper.remove();
     },
   };

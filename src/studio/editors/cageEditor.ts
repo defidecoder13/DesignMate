@@ -64,9 +64,14 @@ export function createCageEditor(
   let cage = normalizeCage(options.cage);
   let selectedCell = { r: 1, c: 0 };
   let dragTarget: { r: number; c: number; shift: boolean; alt: boolean } | null = null;
+  let dragCaptureEl: Element | null = null;
   let dragStartClient = { x: 0, y: 0 };
   let dragStartCage: CageDeformation | null = null;
   let dragAxisMode: "radial" | "twist" = "radial";
+  let renderedGridKey: string | null = null;
+  const ringPaths: SVGPathElement[] = [];
+  const colPaths: SVGPathElement[] = [];
+  const handleCircles: SVGCircleElement[] = [];
 
   const wrapper = document.createElement("div");
   wrapper.className = "dm-editor dm-cage-editor";
@@ -157,11 +162,56 @@ export function createCageEditor(
     );
   };
 
+  const ensureSvgStructure = () => {
+    const gridKey = `${cage.rings}x${cage.cols}`;
+    if (gridKey === renderedGridKey && handleCircles.length === cage.rings * cage.cols) {
+      return;
+    }
+    renderedGridKey = gridKey;
+    svg.innerHTML = "";
+    ringPaths.length = 0;
+    colPaths.length = 0;
+    handleCircles.length = 0;
+
+    for (let r = 0; r < cage.rings; r++) {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-opacity", "0.26");
+      path.setAttribute("stroke-width", "1.2");
+      svg.appendChild(path);
+      ringPaths.push(path);
+    }
+
+    for (let c = 0; c < cage.cols; c++) {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-opacity", "0.26");
+      path.setAttribute("stroke-width", "1.2");
+      svg.appendChild(path);
+      colPaths.push(path);
+    }
+
+    for (let r = 0; r < cage.rings; r++) {
+      for (let c = 0; c < cage.cols; c++) {
+        const circle = document.createElementNS(SVG_NS, "circle");
+        circle.setAttribute("role", "slider");
+        circle.setAttribute("tabindex", "0");
+        circle.setAttribute("aria-label", `Cage handle ring ${r + 1} column ${c + 1}`);
+        circle.setAttribute("class", "dm-cage-handle");
+        circle.dataset.cageHandle = `${r}:${c}`;
+        svg.appendChild(circle);
+        handleCircles.push(circle);
+      }
+    }
+  };
+
   const render = () => {
     enableChk.checked = cage.enabled;
     ringsInput.value = String(cage.rings);
     colsInput.value = String(cage.cols);
-    svg.innerHTML = "";
+    ensureSvgStructure();
 
     const pts: Array<Array<[number, number]>> = [];
     for (let r = 0; r < cage.rings; r++) {
@@ -177,13 +227,7 @@ export function createCageEditor(
       const d = pts[r]
         .map(([x, y], idx) => `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
         .join(" ");
-      const path = document.createElementNS(SVG_NS, "path");
-      path.setAttribute("d", d);
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", "currentColor");
-      path.setAttribute("stroke-opacity", "0.26");
-      path.setAttribute("stroke-width", "1.2");
-      svg.appendChild(path);
+      ringPaths[r]?.setAttribute("d", d);
     }
 
     // Column vertical lines
@@ -191,13 +235,7 @@ export function createCageEditor(
       const d = pts
         .map((row, r) => `${r === 0 ? "M" : "L"} ${row[c][0].toFixed(1)} ${row[c][1].toFixed(1)}`)
         .join(" ");
-      const path = document.createElementNS(SVG_NS, "path");
-      path.setAttribute("d", d);
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", "currentColor");
-      path.setAttribute("stroke-opacity", "0.26");
-      path.setAttribute("stroke-width", "1.2");
-      svg.appendChild(path);
+      colPaths[c]?.setAttribute("d", d);
     }
 
     // Handles
@@ -211,7 +249,8 @@ export function createCageEditor(
           Math.abs(off.dz) > 0.002;
         const isSel = selectedCell.r === r && selectedCell.c === c;
 
-        const circle = document.createElementNS(SVG_NS, "circle");
+        const circle = handleCircles[r * cage.cols + c];
+        if (!circle) continue;
         circle.setAttribute("cx", hx.toFixed(1));
         circle.setAttribute("cy", hy.toFixed(1));
         circle.setAttribute("r", isSel ? "5.8" : "4.6");
@@ -221,10 +260,10 @@ export function createCageEditor(
         );
         circle.setAttribute("stroke", "#ffffff");
         circle.setAttribute("stroke-width", isSel ? "2" : "1.4");
-        circle.setAttribute("tabindex", "0");
-        circle.setAttribute("class", "dm-cage-handle");
-        circle.dataset.cageHandle = `${r}:${c}`;
-        svg.appendChild(circle);
+        circle.setAttribute(
+          "aria-valuetext",
+          `dr ${off.dr.toFixed(2)}, dTheta ${off.dTheta.toFixed(2)}, dz ${off.dz.toFixed(2)}`
+        );
       }
     }
 
@@ -306,6 +345,7 @@ export function createCageEditor(
 
     selectedCell = { r, c };
     dragTarget = { r, c, shift: e.shiftKey, alt: e.altKey };
+    dragCaptureEl = target;
     dragStartClient = { x: e.clientX, y: e.clientY };
     dragStartCage = normalizeCage(cage);
     (target as Element).setPointerCapture?.(e.pointerId);
@@ -336,8 +376,8 @@ export function createCageEditor(
 
   const onPointerUp = (e: PointerEvent) => {
     if (!dragTarget) return;
-    const target = e.target as Element | null;
-    target?.releasePointerCapture?.(e.pointerId);
+    dragCaptureEl?.releasePointerCapture?.(e.pointerId);
+    dragCaptureEl = null;
     dragTarget = null;
     dragStartCage = null;
     options.onChange(
