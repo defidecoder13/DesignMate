@@ -248,13 +248,15 @@ describe("spiral vase & nozzle-path effects (npTex) + Double Wavy Wall", () => {
     expect(gPts[5].x).toBeCloseTo(graoSlice2.layers[10].points[5].x, 5);
     expect(gPts[5].z).toBeCloseTo(graoSlice2.layers[10].points[5].z, 5);
 
-    // 5. furo: open-weave lattice with open window travel gaps (extrude: false) and welded struts (npFlowSolda)
+    // 5. furo: open-weave lattice with open window travel gaps (extrude: false, kind: "travel") and welded struts (npFlowSolda)
     const furoSlice = slicePartToToolpath(createDefaultPart({ ...basePart, npTex: "furo" }), cfg);
     const furoPts = furoSlice.layers.slice(3, -2).flatMap((l) => l.points);
     const openGapPts = furoPts.filter((p) => !p.extrude && p.e === 0);
     const weldedStrutPts = furoPts.filter((p) => p.extrude && (p.flowScale ?? 1) >= 1.35);
     expect(openGapPts.length).toBeGreaterThan(20);
+    expect(openGapPts.every((p) => p.kind === "travel")).toBe(true);
     expect(weldedStrutPts.length).toBeGreaterThan(20);
+    expect(weldedStrutPts.every((p) => p.kind === "spiral")).toBe(true);
   });
 
   it("generates Double Wavy Wall (wallMode: 'corrugada') inward/outward crossing moves in 1 pass", () => {
@@ -425,6 +427,34 @@ describe("Normal mode polygon-clipping slicer, fallbacks, STL contours & coaster
     const layerHeights = new Set(varSlice.layers.slice(1, -1).map((l) => l.layerH.toFixed(3)));
     expect(layerHeights.size).toBeGreaterThan(2);
     expect(varSlice.layers[varSlice.totalLayers - 1].z).toBeCloseTo(32, 1);
+
+    // Spiral Z pitch must track adaptive layerH (not uniform heightMm / spiralCount)
+    const turnClimbs: number[] = [];
+    for (let k = 1; k < varSlice.totalLayers - 1; k++) {
+      const climb = varSlice.layers[k + 1].points[0].z - varSlice.layers[k].points[0].z;
+      turnClimbs.push(climb);
+      expect(climb).toBeCloseTo(varSlice.layers[k].points[0].layerH ?? climb, 3);
+    }
+    expect(Math.max(...turnClimbs) - Math.min(...turnClimbs)).toBeGreaterThan(0.05);
+
+    // With solid floor layers, spiral turn k starts at floor/prev layer Z and climbs by schedule[k].layerH
+    const varFloorSlice = slicePartToToolpath(
+      spherePart,
+      makeTestCfg({
+        vaseMode: "spiral",
+        layerH: 0.2,
+        varLayer: true,
+        layerMin: 0.12,
+        layerMax: 0.3,
+        floorLayers: 3,
+      })
+    );
+    expect(varFloorSlice.layers[3].points[0].z).toBeCloseTo(varFloorSlice.layers[2].z, 3);
+    for (let k = 3; k < varFloorSlice.totalLayers - 1; k++) {
+      const climb = varFloorSlice.layers[k + 1].points[0].z - varFloorSlice.layers[k].points[0].z;
+      expect(climb).toBeCloseTo(varFloorSlice.layers[k].layerH, 3);
+      expect(varFloorSlice.layers[k].points[0].layerH).toBeCloseTo(climb, 3);
+    }
   });
 
   it("emits pauseAtZ metadata and layer pause marker for two-color coaster plate", () => {

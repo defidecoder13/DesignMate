@@ -2022,12 +2022,28 @@ function trySliceSpiral(
   }
 
   const minZFloor = solidFloorLayers > 0 ? startZ : schedule[0].layerH;
+  let totalSpiralLayerH = 0;
+  for (let k = firstSpiralK; k < schedule.length; k++) {
+    totalSpiralLayerH += Math.max(0.05, schedule[k].layerH);
+  }
+  const pitchScale =
+    solidFloorLayers === 0 && totalSpiralLayerH > 1e-4
+      ? Math.max(0, heightMm - startZ) / totalSpiralLayerH
+      : 1;
 
+  let cursorZ = startZ;
   for (let s = 0; s < spiralCount; s++) {
     const k = firstSpiralK + s;
     const { layerH } = schedule[k];
-    const zTurnStart = startZ + (s / spiralCount) * (heightMm - startZ);
-    const zTurnEnd = startZ + ((s + 1) / spiralCount) * (heightMm - startZ);
+    const zTurnStart = solidFloorLayers > 0 ? schedule[k - 1].z : cursorZ;
+    const zTurnEnd =
+      solidFloorLayers > 0
+        ? schedule[k].z
+        : s === spiralCount - 1
+          ? heightMm
+          : cursorZ + Math.max(0.05, layerH) * pitchScale;
+    cursorZ = zTurnEnd;
+    const turnLayerH = zTurnEnd - zTurnStart > 1e-4 ? zTurnEnd - zTurnStart : layerH;
     const cur = alignedSamples[s];
     const next = s < spiralCount - 1 ? alignedSamples[s + 1] : cur;
     const prev = s > 0 ? alignedSamples[s - 1] : null;
@@ -2062,7 +2078,7 @@ function trySliceSpiral(
         const horizStep = minDistToLoopWindow(bx, by, prev.pts, sampleIdx, 6);
         if (horizStep > wallWidth * 0.25) {
           overhangDeg =
-            (Math.atan2(horizStep, Math.max(0.05, layerH)) * 180) / Math.PI;
+            (Math.atan2(horizStep, Math.max(0.05, turnLayerH)) * 180) / Math.PI;
         }
       }
 
@@ -2081,7 +2097,7 @@ function trySliceSpiral(
         s === 0 && solidFloorLayers === 0
           ? smoothstep(0.0, 0.4, u) * turnEnv
           : 1.0;
-      const np = evalNozzleEffect(part, u % 1, s, zHelix, layerH, npEnv);
+      const np = evalNozzleEffect(part, u % 1, s, zHelix, turnLayerH, npEnv);
 
       const totalDr = drCorrugada + np.dr;
       const x = bx + nx * totalDr;
@@ -2099,13 +2115,13 @@ function trySliceSpiral(
           z - prevOutPt.z
         );
         if (extrude && segLen > 1e-6) {
-          e = (segLen * wallWidth * layerH * np.flowScale) / FILAMENT_AREA_MM2;
+          e = (segLen * wallWidth * turnLayerH * np.flowScale) / FILAMENT_AREA_MM2;
         }
       } else {
         // First point of spiral: if continuous from start, seed initial micro-step E or travel
         const seedLen = 0.05;
         if (extrude) {
-          e = (seedLen * wallWidth * layerH * np.flowScale) / FILAMENT_AREA_MM2;
+          e = (seedLen * wallWidth * turnLayerH * np.flowScale) / FILAMENT_AREA_MM2;
         }
       }
 
@@ -2116,8 +2132,8 @@ function trySliceSpiral(
         e,
         extrude,
         width: segWidth,
-        layerH,
-        kind: "spiral",
+        layerH: turnLayerH,
+        kind: extrude ? "spiral" : "travel",
         overhangDeg,
         flowScale: np.flowScale,
         layerIndex: k,
