@@ -297,8 +297,10 @@ export function mountNotesView(
     e.preventDefault();
     clearError();
     const now = Date.now();
-    const bedRaw = Number(field("bedTempC").value);
-    const layerRaw = Number(field("layerHeightMm").value);
+    const bedRawStr = field("bedTempC").value.trim();
+    const bedRaw = bedRawStr === "" ? Number.NaN : Number(bedRawStr);
+    const layerRawStr = field("layerHeightMm").value.trim();
+    const layerRaw = layerRawStr === "" ? Number.NaN : Number(layerRawStr);
 
     const payload: PrintNote = {
       id: editingId ?? "",
@@ -318,10 +320,16 @@ export function mountNotesView(
       updatedAt: now,
     };
 
-    await savePrintNote(payload);
-    editingId = null;
-    options.onNotify?.("Print note saved");
-    await refreshNotes();
+    try {
+      await savePrintNote(payload);
+      editingId = null;
+      options.onNotify?.("Print note saved");
+      await refreshNotes();
+    } catch (err) {
+      showError(
+        `Could not save print note: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
   };
 
   const onContainerClick = async (e: Event) => {
@@ -358,9 +366,16 @@ export function mountNotesView(
     if (!hit) return;
 
     if (action === "delete") {
-      await deletePrintNote(noteId);
-      options.onNotify?.("Deleted print note");
-      await refreshNotes();
+      clearError();
+      try {
+        await deletePrintNote(noteId);
+        options.onNotify?.("Deleted print note");
+        await refreshNotes();
+      } catch (err) {
+        showError(
+          `Could not delete print note: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     } else if (action === "load") {
       editingId = hit.id;
       field("pieceName").value = hit.pieceName;

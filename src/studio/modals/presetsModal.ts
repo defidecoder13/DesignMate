@@ -22,6 +22,13 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function parseFiniteNum(raw: string, fallback: number, min = 0): number {
+  const trimmed = raw.trim();
+  if (trimmed === "") return fallback;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n >= min ? n : fallback;
+}
+
 /**
  * Open the Presets & Printer Calibration modal inside `#studio-modal-root`.
  */
@@ -305,7 +312,7 @@ export function openPresetsModal(
     const target = e.target as HTMLInputElement | null;
     if (!target) return;
     if (target.hasAttribute("data-preset-clearance")) {
-      const val = Math.max(0.05, Math.min(0.8, Number(target.value) || 0.25));
+      const val = Math.max(0.05, Math.min(0.8, parseFiniteNum(target.value, 0.25, 0)));
       const readout = modalRoot.querySelector<HTMLElement>("[data-preset-clearance-val]");
       if (readout) readout.textContent = `${val.toFixed(2)} mm`;
       updatePrefs({ fitClearanceMm: val });
@@ -344,12 +351,12 @@ export function openPresetsModal(
         name: f("name").value.trim() || "Custom Printer",
         brand: existing?.brand ?? "Custom",
         dialect: (f("dialect").value as PrinterDialect) || "klipper",
-        bedWidth: Number(f("bedWidth").value) || 250,
-        bedDepth: Number(f("bedDepth").value) || 250,
-        maxHeight: Number(f("maxHeight").value) || 250,
-        defaultNozzleMm: Number(f("defaultNozzleMm").value) || 0.4,
-        maxVolumetricFlow: Number(f("maxVolumetricFlow").value) || 20,
-        maxSpeedMmS: Number(f("maxSpeedMmS").value) || 250,
+        bedWidth: parseFiniteNum(f("bedWidth").value, 250, 1),
+        bedDepth: parseFiniteNum(f("bedDepth").value, 250, 1),
+        maxHeight: parseFiniteNum(f("maxHeight").value, 250, 1),
+        defaultNozzleMm: parseFiniteNum(f("defaultNozzleMm").value, 0.4, 0.05),
+        maxVolumetricFlow: parseFiniteNum(f("maxVolumetricFlow").value, 20, 0.1),
+        maxSpeedMmS: parseFiniteNum(f("maxSpeedMmS").value, 250, 1),
         accelerationMmS2: existing?.accelerationMmS2 ?? 8000,
         fitClearanceMm: prefs.fitClearanceMm,
         startGcode: f("startGcode").value,
@@ -380,11 +387,11 @@ export function openPresetsModal(
         name: f("name").value.trim() || "Custom Filament",
         brand: existing?.brand ?? "Custom",
         material: (f("material").value as MaterialType) || "PLA",
-        nozzleTempC: Number(f("nozzleTempC").value) || 215,
-        bedTempC: Number(f("bedTempC").value) || 60,
-        fanPercent: Number(f("fanPercent").value) || 100,
-        maxVolumetricFlow: Number(f("maxVolumetricFlow").value) || 16,
-        densityGcm3: Number(f("densityGcm3").value) || 1.24,
+        nozzleTempC: parseFiniteNum(f("nozzleTempC").value, 215, 0),
+        bedTempC: parseFiniteNum(f("bedTempC").value, 60, 0),
+        fanPercent: parseFiniteNum(f("fanPercent").value, 100, 0),
+        maxVolumetricFlow: parseFiniteNum(f("maxVolumetricFlow").value, 16, 0.1),
+        densityGcm3: parseFiniteNum(f("densityGcm3").value, 1.24, 0.1),
         colorHex: f("colorHex").value || "#c67d53",
         isCustom: true,
       };
@@ -476,14 +483,21 @@ export function openPresetsModal(
     }
 
     if (target.closest('[data-action="confirm-clear-local-data"]')) {
-      await clearAllLocalData();
-      if (closed) return;
-      confirmClearOpen = false;
-      editingPrinterId = null;
-      editingFilamentId = null;
-      store.reloadPrefs();
-      options.onNotify?.("Cleared all local DesignMate data");
-      renderModal();
+      try {
+        await clearAllLocalData();
+        if (closed) return;
+        confirmClearOpen = false;
+        editingPrinterId = null;
+        editingFilamentId = null;
+        store.reloadPrefs();
+        options.onNotify?.("Cleared all local DesignMate data");
+        renderModal();
+      } catch (err) {
+        options.onNotify?.(
+          `Clear data failed: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+      }
     }
   };
 

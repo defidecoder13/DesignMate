@@ -132,15 +132,28 @@ export function mountLibraryView(
         </div>
       </div>
 
+      <div class="dm-error-banner" data-library-error role="alert" hidden></div>
       <div class="dm-library-grid" data-library-grid></div>
     </div>
   `;
 
   const gridEl = container.querySelector<HTMLElement>("[data-library-grid]")!;
+  const errorEl = container.querySelector<HTMLElement>("[data-library-error]")!;
   const searchInput = container.querySelector<HTMLInputElement>("[data-library-search]")!;
   const newFamilySel = container.querySelector<HTMLSelectElement>("[data-new-piece-family]")!;
   const newStarterSel = container.querySelector<HTMLSelectElement>("[data-new-piece-starter]")!;
   const jsonFileInput = container.querySelector<HTMLInputElement>("[data-library-file-json]")!;
+
+  const clearError = () => {
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+  };
+
+  const showError = (msg: string) => {
+    errorEl.hidden = false;
+    errorEl.textContent = msg;
+    options.onNotify?.(msg, "error");
+  };
 
   const renderGrid = () => {
     const query = searchQuery.trim().toLowerCase();
@@ -216,9 +229,8 @@ export function mountLibraryView(
       projects = list;
       renderGrid();
     } catch (err) {
-      options.onNotify?.(
-        `Could not load library: ${err instanceof Error ? err.message : String(err)}`,
-        "error"
+      showError(
+        `Could not load library: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };
@@ -267,20 +279,27 @@ export function mountLibraryView(
     }
 
     if (target.closest('[data-action="save-current-to-lib"]')) {
+      clearError();
       const cur = store.project;
       const thumb = options.captureThumbnail?.();
-      await saveProject({
-        id: cur.id,
-        name: cur.name,
-        family: store.getActivePart().category,
-        thumbnailDataUrl: thumb,
-        state: cur,
-        createdAt: cur.createdAt,
-        updatedAt: Date.now(),
-      });
-      store.markSaved();
-      options.onNotify?.("Project saved to Library");
-      await refreshProjects();
+      try {
+        await saveProject({
+          id: cur.id,
+          name: cur.name,
+          family: store.getActivePart().category,
+          thumbnailDataUrl: thumb,
+          state: cur,
+          createdAt: cur.createdAt,
+          updatedAt: Date.now(),
+        });
+        store.markSaved();
+        options.onNotify?.("Project saved to Library");
+        await refreshProjects();
+      } catch (err) {
+        showError(
+          `Save failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
       return;
     }
 
@@ -301,17 +320,24 @@ export function mountLibraryView(
     }
 
     if (target.closest("[data-rename-confirm]")) {
+      clearError();
       const input = card.querySelector<HTMLInputElement>("[data-rename-input]");
       const nextName = input?.value.trim() ?? "";
-      if (nextName) {
-        await renameProject(projId, nextName);
-        if (store.project.id === projId) {
-          store.setProjectName(nextName);
+      try {
+        if (nextName) {
+          await renameProject(projId, nextName);
+          if (store.project.id === projId) {
+            store.setProjectName(nextName);
+          }
+          options.onNotify?.(`Renamed to "${nextName}"`);
         }
-        options.onNotify?.(`Renamed to "${nextName}"`);
+        renamingId = null;
+        await refreshProjects();
+      } catch (err) {
+        showError(
+          `Rename failed: ${err instanceof Error ? err.message : String(err)}`
+        );
       }
-      renamingId = null;
-      await refreshProjects();
       return;
     }
 
@@ -322,79 +348,86 @@ export function mountLibraryView(
     const proj = projects.find((p) => p.id === projId);
     if (!proj) return;
 
-    switch (action) {
-      case "open":
-        store.replaceProject(proj.state, { resetHistory: true, dirty: false });
-        store.setView("studio");
-        options.onNotify?.(`Opened "${proj.name}"`);
-        break;
-      case "duplicate":
-        await duplicateProject(projId);
-        options.onNotify?.(`Duplicated "${proj.name}"`);
-        await refreshProjects();
-        break;
-      case "rename": {
-        renamingId = projId;
-        // Close any other open inline rename rows without rebuilding the whole grid
-        gridEl.querySelectorAll<HTMLElement>("[data-project-card]").forEach((other) => {
-          const otherId = other.dataset.projectCard;
-          const existingRow = other.querySelector(".dm-rename-row");
-          if (existingRow && otherId && otherId !== projId) {
-            const otherProj = projects.find((p) => p.id === otherId);
-            const h3 = document.createElement("h3");
-            h3.className = "dm-project-card-title";
-            h3.textContent = otherProj?.name ?? "";
-            existingRow.replaceWith(h3);
+    try {
+      clearError();
+      switch (action) {
+        case "open":
+          store.replaceProject(proj.state, { resetHistory: true, dirty: false });
+          store.setView("studio");
+          options.onNotify?.(`Opened "${proj.name}"`);
+          break;
+        case "duplicate":
+          await duplicateProject(projId);
+          options.onNotify?.(`Duplicated "${proj.name}"`);
+          await refreshProjects();
+          break;
+        case "rename": {
+          renamingId = projId;
+          // Close any other open inline rename rows without rebuilding the whole grid
+          gridEl.querySelectorAll<HTMLElement>("[data-project-card]").forEach((other) => {
+            const otherId = other.dataset.projectCard;
+            const existingRow = other.querySelector(".dm-rename-row");
+            if (existingRow && otherId && otherId !== projId) {
+              const otherProj = projects.find((p) => p.id === otherId);
+              const h3 = document.createElement("h3");
+              h3.className = "dm-project-card-title";
+              h3.textContent = otherProj?.name ?? "";
+              existingRow.replaceWith(h3);
+            }
+          });
+          const titleEl = card.querySelector(".dm-project-card-title");
+          if (titleEl) {
+            const row = document.createElement("div");
+            row.className = "dm-rename-row";
+            row.innerHTML = `
+              <input type="text" class="dm-text-input" value="${escapeHtml(proj.name)}" data-rename-input />
+              <button type="button" class="dm-chip-btn dm-chip-primary" data-rename-confirm>${escapeHtml(i18n("Apply"))}</button>
+              <button type="button" class="dm-chip-btn" data-rename-cancel>${escapeHtml(i18n("Cancel"))}</button>
+            `;
+            titleEl.replaceWith(row);
           }
-        });
-        const titleEl = card.querySelector(".dm-project-card-title");
-        if (titleEl) {
-          const row = document.createElement("div");
-          row.className = "dm-rename-row";
-          row.innerHTML = `
-            <input type="text" class="dm-text-input" value="${escapeHtml(proj.name)}" data-rename-input />
-            <button type="button" class="dm-chip-btn dm-chip-primary" data-rename-confirm>${escapeHtml(i18n("Apply"))}</button>
-            <button type="button" class="dm-chip-btn" data-rename-cancel>${escapeHtml(i18n("Cancel"))}</button>
-          `;
-          titleEl.replaceWith(row);
+          card.querySelector<HTMLInputElement>("[data-rename-input]")?.focus();
+          break;
         }
-        card.querySelector<HTMLInputElement>("[data-rename-input]")?.focus();
-        break;
+        case "export-json": {
+          const json = serializeProjectJson(proj);
+          triggerBlobDownload(
+            new Blob([json], { type: "application/json" }),
+            `${safeSlug(proj.name)}.json`
+          );
+          options.onNotify?.("Exported project .json");
+          break;
+        }
+        case "delete":
+          await deleteProject(projId);
+          options.onNotify?.(`Deleted "${proj.name}"`);
+          await refreshProjects();
+          break;
       }
-      case "export-json": {
-        const json = serializeProjectJson(proj);
-        triggerBlobDownload(
-          new Blob([json], { type: "application/json" }),
-          `${safeSlug(proj.name)}.json`
-        );
-        options.onNotify?.("Exported project .json");
-        break;
-      }
-      case "delete":
-        await deleteProject(projId);
-        options.onNotify?.(`Deleted "${proj.name}"`);
-        await refreshProjects();
-        break;
+    } catch (err) {
+      showError(
+        `Project action failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   };
 
   const onJsonFileChange = async () => {
     const file = jsonFileInput.files?.[0];
     if (!file) return;
+    clearError();
     try {
       const text = await readFileAsText(file);
       const parsed = validateProjectImport(text);
       if (!parsed.ok) {
-        options.onNotify?.(parsed.error, "error");
+        showError(parsed.error);
         return;
       }
       await saveProject(parsed.project);
       options.onNotify?.(`Imported "${parsed.project.name}" into Library`);
       await refreshProjects();
     } catch (err) {
-      options.onNotify?.(
-        `Import failed: ${err instanceof Error ? err.message : String(err)}`,
-        "error"
+      showError(
+        `Import failed: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };

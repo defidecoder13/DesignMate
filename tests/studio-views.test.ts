@@ -540,6 +540,157 @@ describe("DesignMate Studio Views & Modals (Task 12)", () => {
     close();
   });
 
+  it("presetsModal preserves 0 values (0°C bed temp, 0% cooling fan) instead of falling back via ||", () => {
+    const modalRoot = document.createElement("div");
+    document.body.appendChild(modalRoot);
+    const store = createStudioStore();
+
+    const close = openPresetsModal(modalRoot, store);
+
+    // Custom filament with 0°C unheated bed and 0% fan (e.g. PETG / Silk)
+    modalRoot.querySelector<HTMLInputElement>('[data-filament-field="name"]')!.value = "Zero Bed PETG";
+    modalRoot.querySelector<HTMLInputElement>('[data-filament-field="bedTempC"]')!.value = "0";
+    modalRoot.querySelector<HTMLInputElement>('[data-filament-field="fanPercent"]')!.value = "0";
+    modalRoot.querySelector<HTMLInputElement>('[data-filament-field="maxVolumetricFlow"]')!.value = "";
+    modalRoot.querySelector<HTMLFormElement>("[data-filament-form]")!.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true })
+    );
+
+    const savedFilament = getPrefs().customFilaments.find((f) => f.name === "Zero Bed PETG");
+    expect(savedFilament).toBeDefined();
+    expect(savedFilament?.bedTempC).toBe(0);
+    expect(savedFilament?.fanPercent).toBe(0);
+    expect(savedFilament?.maxVolumetricFlow).toBe(16);
+
+    close();
+  });
+
+  it("libraryView and notesView catch IndexedDB mutation errors cleanly and report them via onNotify and inline alert", async () => {
+    await saveProject(makeSavedProject("proj-err", "Error Test Vase", "vaso", 2000));
+
+    const libHost = document.createElement("div");
+    document.body.appendChild(libHost);
+    const store = createStudioStore();
+    const libNotify = vi.fn();
+
+    const cleanupLib = mountLibraryView(libHost, store, { onNotify: libNotify });
+    await vi.waitFor(() => {
+      expect(libHost.querySelectorAll("[data-project-card]").length).toBe(1);
+    });
+
+    const libErrBanner = () => libHost.querySelector<HTMLElement>("[data-library-error]")!;
+
+    // saveProject failure ("Save current")
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("QuotaExceededError", "QuotaExceededError");
+    });
+    libHost.querySelector<HTMLButtonElement>('[data-action="save-current-to-lib"]')!.click();
+    await vi.waitFor(() => {
+      expect(libErrBanner().hidden).toBe(false);
+      expect(libErrBanner().textContent).toContain("Save failed");
+    });
+    expect(libNotify).toHaveBeenCalledWith(expect.stringContaining("Save failed"), "error");
+
+    // duplicateProject failure
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("Write failed", "UnknownError");
+    });
+    libHost
+      .querySelector<HTMLElement>('[data-project-card="proj-err"]')!
+      .querySelector<HTMLButtonElement>('[data-project-action="duplicate"]')!
+      .click();
+    await vi.waitFor(() => {
+      expect(libErrBanner().hidden).toBe(false);
+      expect(libErrBanner().textContent).toContain("Project action failed");
+    });
+
+    // renameProject failure
+    libHost
+      .querySelector<HTMLElement>('[data-project-card="proj-err"]')!
+      .querySelector<HTMLButtonElement>('[data-project-action="rename"]')!
+      .click();
+    libHost.querySelector<HTMLInputElement>("[data-rename-input]")!.value = "New Name";
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("Rename write failed", "UnknownError");
+    });
+    libHost.querySelector<HTMLButtonElement>("[data-rename-confirm]")!.click();
+    await vi.waitFor(() => {
+      expect(libErrBanner().hidden).toBe(false);
+      expect(libErrBanner().textContent).toContain("Rename failed");
+    });
+
+    // deleteProject failure
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementationOnce(() => {
+      throw new DOMException("Delete failed", "UnknownError");
+    });
+    libHost
+      .querySelector<HTMLElement>('[data-project-card="proj-err"]')!
+      .querySelector<HTMLButtonElement>('[data-project-action="delete"]')!
+      .click();
+    await vi.waitFor(() => {
+      expect(libErrBanner().hidden).toBe(false);
+      expect(libErrBanner().textContent).toContain("Project action failed");
+    });
+
+    cleanupLib();
+
+    // notesView savePrintNote & deletePrintNote failure
+    await savePrintNote({
+      id: "note-err",
+      pieceName: "Error Note",
+      printer: "Bambu Lab P1S",
+      nozzleMm: 0.4,
+      filament: "Generic PLA",
+      nozzleTempC: 210,
+      speedMmS: 120,
+      volumetricSpeed: 14,
+      note: "Existing note",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+
+    const notesHost = document.createElement("div");
+    document.body.appendChild(notesHost);
+    const notesNotify = vi.fn();
+    const cleanupNotes = mountNotesView(notesHost, store, { onNotify: notesNotify });
+    await vi.waitFor(() => {
+      expect(notesHost.querySelectorAll("[data-note-card]").length).toBe(1);
+    });
+
+    const notesErrBanner = () => notesHost.querySelector<HTMLElement>("[data-notes-error]")!;
+
+    notesHost.querySelector<HTMLInputElement>('[data-note-field="pieceName"]')!.value = "Failed Save";
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("Note save failed", "QuotaExceededError");
+    });
+    notesHost.querySelector<HTMLFormElement>("[data-note-form]")!.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true })
+    );
+    await vi.waitFor(() => {
+      expect(notesErrBanner().hidden).toBe(false);
+      expect(notesErrBanner().textContent).toContain("Could not save print note");
+    });
+    expect(notesNotify).toHaveBeenCalledWith(
+      expect.stringContaining("Could not save print note"),
+      "error"
+    );
+
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementationOnce(() => {
+      throw new DOMException("Note delete failed", "UnknownError");
+    });
+    notesHost.querySelector<HTMLButtonElement>('[data-note-action="delete"]')!.click();
+    await vi.waitFor(() => {
+      expect(notesErrBanner().hidden).toBe(false);
+      expect(notesErrBanner().textContent).toContain("Could not delete print note");
+    });
+    expect(notesNotify).toHaveBeenCalledWith(
+      expect.stringContaining("Could not delete print note"),
+      "error"
+    );
+
+    cleanupNotes();
+  });
+
   it("wires Library, Print Notes, Help, Export Modal, and Presets Modal seamlessly in createStudioApp", async () => {
     const root = loadStudioBodyIntoDom();
     const app = createStudioApp(root, { initialSearch: "?family=vaso" });
